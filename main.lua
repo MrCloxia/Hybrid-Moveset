@@ -261,6 +261,7 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.lastOxygen = MAX_OXYGEN
     e.oxygenCooldown = 0
     e.oxygenHeal = 0
+    e.oxygenGiven = 0x20
     e.wasinToxic = false
 
     e.lastLives = m.numLives
@@ -619,7 +620,7 @@ local function act_star_spin(m)--[5] GALAXY SPIN / STAR SPIN / SPIN JUMP
     end
     
     if stepResult == AIR_STEP_HIT_WALL and not e.fromGround then
-        if m.actionTimer < (starTimer + 5) then
+        if m.actionTimer < starTimer then
             stop_sounds_from_source(m.marioObj.header.gfx.cameraToObject)
             mario_bonk_reflection(m, false)
             m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
@@ -2944,12 +2945,13 @@ local function mario_update(m)
     end
 
     if e.oxygenHeal > 0 then
-        e.oxygenAmount = math.min(e.oxygenAmount + 0x20, MAX_OXYGEN)
+        e.oxygenAmount = math.min(e.oxygenAmount + e.oxygenGiven, MAX_OXYGEN)
         e.oxygenHeal = e.oxygenHeal - 1
     end
 
     if gLevelValues.mushroom1UpHeal ~= 0 then
         if m.numLives > e.lastLives then
+            e.oxygenGiven = 0x20
             e.oxygenHeal = 80
         end
         e.lastLives = m.numLives
@@ -3174,19 +3176,22 @@ hook_event(HOOK_ON_PLAY_SOUND, function (soundID, pos)
     end
 end)
 hook_behavior(id_bhvRecoveryHeart, OBJ_LIST_LEVEL, false, nil, bhv_recovery_heart_loop)
-hook_event(HOOK_ON_INTERACT, function (m,o,type,value)
+hook_event(HOOK_ON_INTERACT, function (m, o, type, value)
     local e = gMarioStateExtras[m.playerIndex]
     local s = gPlayerSyncTable[m.playerIndex]
     if s.allowOxygen then
         if type == INTERACT_COIN then
             e.oxygenHeal = o.oDamageOrCoinValue * 10
+            e.oxygenGiven = 0x25
         elseif type == INTERACT_WATER_RING then
             m.healCounter = m.healCounter - 4 * o.oDamageOrCoinValue;
             e.oxygenHeal = o.oDamageOrCoinValue * 20
+            e.oxygenGiven = 0x25
         elseif type == INTERACT_STAR_OR_KEY then
             for mod in pairs(gActiveMods) do
                 if gActiveMods[mod].name == "Star Heal \\#0FFF3F\\1.0" then
                     e.oxygenHeal = 80
+                    e.oxygenGiven = 0x20
                 end
             end
         end
