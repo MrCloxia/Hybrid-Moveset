@@ -2,29 +2,21 @@
 -- incompatible: moveset
 -- description: \\#ffdd00\\Hybrid \\#ffa600\\Moveset\n\\#ffffff\\created by: \\#46ff40\\MrCloxia\\#ffffff\\ and \\#ff91ca\\Sibottle\n\n\\#ffffff\\A moveset that mixes the best moves from various Super Mario games while also adding its own flairs!\n\nScript built on \\#ff5400\\MrCho\\#00ff00\\quin7\\#ffffff\\'s Moveset 64 Land
 
-------------------------------
------ Functions ---------
-------------------------------
-
 local allocate_mario_action, atan2s, sins, coss, mario_set_forward_vel, set_mario_action, play_mario_sound, play_sound, set_mario_animation, set_anim_to_frame,
 check_fall_damage_or_get_stuck, common_air_action_step, perform_air_step, mario_drop_held_object =
     allocate_mario_action, atan2s, sins, coss, mario_set_forward_vel, set_mario_action, play_mario_sound, play_sound, set_mario_animation, set_anim_to_frame,
     check_fall_damage_or_get_stuck, common_air_action_step, perform_air_step, mario_drop_held_object
-local math_floor = math.floor
 
--------------------------------
--------- Actions -----------
--------------------------------
+--[CUSTOM ACTIONS]
 
+ACT_FAKE_FREEFALL = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 ACT_CUSTOM_AIR_HIT_WALL = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR)
 ACT_WALL_SLIDE = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
-ACT_FAKE_FREEFALL = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 
 ACT_STAR_SPIN = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
-ACT_STAR_SPIN_END = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
-ACT_ROLL = allocate_mario_action(ACT_GROUP_MOVING)
 ACT_AIR_DASH = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
 ACT_AIR_DASH_END = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
+ACT_ROLL = allocate_mario_action(ACT_GROUP_MOVING)
 ACT_TWIRL_N_PLACE = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 ACT_DRILL_DOWN = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
 ACT_DRILL_DOWN_LAND = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_ATTACKING)
@@ -54,7 +46,6 @@ ACT_EMOTE_SIT = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_IDLE)
 ------------- Extra ------------
 ----------------------------------
 
-local ANGLE_QUEUE_SIZE = 9
 local MAX_OXYGEN = 0x900
 
 local SPINACTIONS = {
@@ -87,8 +78,7 @@ local AIRDASHACTIONS = {
     [ACT_DIVE] = true,
     [ACT_FREEFALL] = true,
     [ACT_WALL_KICK_AIR] = true,
-    [ACT_STAR_SPIN] = true,
-    [ACT_STAR_SPIN_END] = true
+    [ACT_STAR_SPIN] = true
 }
 
 local SHINESPINACTIONS = {
@@ -106,7 +96,6 @@ local SHINESPINACTIONS = {
     [ACT_SIDE_FLIP] = true,
     [ACT_TWIRL_N_PLACE] = true,
     [ACT_AIR_DASH_END] = true,
-    [ACT_STAR_SPIN_END] = true,
     [ACT_TOP_OF_POLE_JUMP] = true
 }
 
@@ -140,6 +129,7 @@ local ALLOWPOUND = {
     [ACT_LONG_JUMP] = true,
     [ACT_TOP_OF_POLE_JUMP] = true,
     [ACT_GRABBED_JUMP] = true,
+    [ACT_STAR_SPIN] = true,
     [ACT_AIR_DASH] = true,
     [ACT_AIR_DASH_END] = true
 }
@@ -195,19 +185,6 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.hObjJumps = 0
     e.hObjTimer = 0
 
-    e.angleDeltaQueue = {}
-    for j = 0, (ANGLE_QUEUE_SIZE - 1) do 
-        e.angleDeltaQueue[j] = 0 
-    end
-    e.rotAngle = 0
-    e.boostTimer = 0
-
-    e.stickLastAngle = 0
-    e.spinDirection = 0
-    e.spinBufferTimer = 0
-    e.spinInput = 0
-    e.lastIntendedMag = 0
-
     e.lastPos = {}
     if m and m.pos then
         e.lastPos.x = m.pos.x
@@ -239,11 +216,13 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.groundPoundCooldown = 0
     
     e.spinSpeed = 0
-    e.hangSpeed = 0
+    e.spinBufferTimer = 0
     e.spinCooldown = 0
     e.spinAngle = 0
     e.didSpin = false
     e.fromGround = true
+
+    e.hangSpeed = 0
 
     e.dashPress = 0
     e.didAirDash = false
@@ -378,83 +357,295 @@ function no_fall_damage(m)
     m.peakHeight = m.pos.y
 end
 
-local function mario_update_spin_input(m)
-    if not m or m.playerIndex == nil or not gMarioStateExtras[m.playerIndex] then 
-        return 
-    end
-    if (m.action & ACT_FLAG_AIR) == 0 then 
-        return 
-    end
-    local e = gMarioStateExtras[m.playerIndex]
-    local rawAngle = atan2s(-m.controller.stickY, m.controller.stickX)
-    e.spinInput = 0
-
-    if e.lastIntendedMag > 0.5 and m.intendedMag > 0.5 then
-        local angleOverFrames = 0
-        local thisFrameDelta = 0
-
-        local newDirection = e.spinDirection
-        local signedOverflow = 0
-
-        if rawAngle < e.stickLastAngle then
-            if e.stickLastAngle - rawAngle > 0x8000 then
-                signedOverflow = 1
-            end
-            if signedOverflow ~= 0 then
-                newDirection = 1
-            else
-                newDirection = -1
-            end
-        elseif rawAngle > e.stickLastAngle then
-            if rawAngle - e.stickLastAngle > 0x8000 then
-                signedOverflow = 1
-            end
-            if signedOverflow ~= 0 then
-                newDirection = -1
-            else
-                newDirection = 1
-            end
-        end
-
-        if e.spinDirection ~= newDirection then
-            for i = 0, (ANGLE_QUEUE_SIZE - 1) do
-                e.angleDeltaQueue[i] = 0
-            end
-            e.spinDirection = newDirection
-        else
-            for i = (ANGLE_QUEUE_SIZE - 1), 1, -1 do
-                e.angleDeltaQueue[i] = e.angleDeltaQueue[i - 1]
-                angleOverFrames = angleOverFrames + e.angleDeltaQueue[i]
-            end
-        end
-
-        if e.spinDirection < 0 then
-            if signedOverflow ~= 0 then
-                thisFrameDelta = math_floor((1.0 * e.stickLastAngle + 0x10000) - rawAngle)
-            else
-                thisFrameDelta = e.stickLastAngle - rawAngle
-            end
-        elseif e.spinDirection > 0 then
-            if signedOverflow ~= 0 then
-                thisFrameDelta = math_floor(1.0 * rawAngle + 0x10000 - e.stickLastAngle)
-            else
-                thisFrameDelta = rawAngle - e.stickLastAngle
-            end
-        end
-
-        e.angleDeltaQueue[0] = thisFrameDelta
-        angleOverFrames = angleOverFrames + thisFrameDelta
-    else
-        e.spinDirection = 0
-        e.spinBufferTimer = 0
-    end
-
-    e.stickLastAngle = rawAngle
-    e.lastIntendedMag = m.intendedMag
+local function act_fake_freefall(m)--[0] FAKE FREEFALL
+    common_air_action_step(m, ACT_FREEFALL, CHAR_ANIM_GENERAL_FALL, AIR_STEP_CHECK_LEDGE_GRAB | AIR_STEP_CHECK_HANG)
 end
 
-local function act_fake_freefall(m)
-    common_air_action_step(m, ACT_FREEFALL, CHAR_ANIM_GENERAL_FALL, AIR_STEP_CHECK_LEDGE_GRAB | AIR_STEP_CHECK_HANG)
+local function act_air_hit_wall(m)--[1] AIR HIT WALL (CUSTOM_AIR_HIT_WALL)
+    local e = gMarioStateExtras[m.playerIndex]
+
+    if m.heldObj ~= nil then--Currently spams the sound of bonking for a few seconds, perhaps there's a better method to do this?
+        mario_bonk_reflection(m, false)
+        set_mario_action(m, ACT_HOLD_FREEFALL, 0)
+        return
+    end
+
+    if m.actionTimer <= 1 and (m.input & INPUT_A_PRESSED) ~= 0 then
+        m.vel.y = 52.0
+        m.faceAngle.y = limit_angle(m.faceAngle.y + 0x8000)
+        if e.fromWall then
+            e.twirlWalls = e.twirlWalls - 1
+        end
+        return set_mario_action(m, ACT_WALL_KICK_AIR, 0)
+    else
+        if m.vel.y > 0 and m.forwardVel >= 38.0 then
+            m.vel.y = 0
+        end
+        m.faceAngle.y = limit_angle(m.faceAngle.y + 0x8000)
+        set_mario_particle_flags(m, (m.forwardVel >= 38.0 and PARTICLE_VERTICAL_STAR or 0), 0)
+        return set_mario_action(m, ACT_WALL_SLIDE, 0)
+    end
+    
+    m.actionTimer = m.actionTimer + 1
+    return set_mario_animation(m, CHAR_ANIM_START_WALLKICK)
+end
+
+local function act_wall_slide_gravity(m)
+    m.vel.y = m.vel.y - 2
+    if m.vel.y < -30 then
+        m.vel.y = -30
+    end
+end
+
+local function act_wall_slide(m)--[2] WALL SLIDE
+    local e = gMarioStateExtras[m.playerIndex]
+    local stepResult = perform_air_step(m, 0)
+    e.savedWallSlideHeight = m.pos.y
+    e.savedWallSlide = true
+
+    if m.actionTimer == 0 then
+        e.animFrame = 0
+        e.stored_wall_speed = (e.fromSTJ and 70 or m.forwardVel)
+    end
+
+    if (not m.wall or e.fromSTJ) and m.actionTimer > (e.fromSTJ and 10 or 2) then
+        if e.fromSTJ then
+            m.faceAngle.y = limit_angle(m.faceAngle.y + 0x8000)
+            play_mario_sound(m, SOUND_ACTION_BONK, CHAR_SOUND_UH)
+        end
+        mario_set_forward_vel(m, (e.fromSTJ and -20 or 0))
+        return set_mario_action(m, ACT_FREEFALL, 0)
+    end
+
+    if stepResult == AIR_STEP_LANDED then
+        mario_set_forward_vel(m, 0.0)
+        if check_fall_damage_or_get_stuck(m, ACT_HARD_BACKWARD_GROUND_KB) == 0 then
+            return set_mario_action(m, ACT_FREEFALL_LAND, 0)
+        end
+    end
+
+    if (m.input & INPUT_A_PRESSED) ~= 0 then
+        m.vel.y = 52.0
+        mario_set_forward_vel(m, e.stored_wall_speed)
+        if e.fromWall then
+            e.twirlWalls = e.twirlWalls - 1
+        end
+        return set_mario_action(m, ACT_WALL_KICK_AIR, 0)
+    end
+
+    e.stored_wall_speed = math.max(-1, e.stored_wall_speed - 5)
+    set_mario_particle_flags(m, PARTICLE_DUST, 0)
+    mario_set_forward_vel(m, -1)
+
+    play_sound(SOUND_MOVING_TERRAIN_SLIDE, m.marioObj.header.gfx.cameraToObject)
+    set_mario_animation(m, (e.fromSTJ and CHAR_ANIM_SLIDE_KICK or CHAR_ANIM_START_WALLKICK))
+    if e.fromSTJ then
+        m.marioObj.header.gfx.angle.y = limit_angle(m.faceAngle.y + 0x8000)
+    end
+
+    m.actionTimer = m.actionTimer + 1
+end
+
+function act_wall_kick_air(m)--[3] WALL KICK AIR
+    local e = gMarioStateExtras[m.playerIndex]
+
+    if m.actionTimer == 0 then
+        swjVoice = {CHAR_SOUND_PUNCH_YAH, CHAR_SOUND_PUNCH_WAH, CHAR_SOUND_PUNCH_HOO, CHAR_SOUND_WAH2, CHAR_SOUND_HOOHOO}
+        selVoice = math.random(1, #swjVoice)
+        play_character_sound_offset(m, (e.fromSTJ and swjVoice[selVoice] or CHAR_SOUND_YAH_WAH_HOO), (e.fromSTJ and 0 or math.random(0, 2) << 16))
+        set_mario_particle_flags(m, (e.fromSTJ and PARTICLE_VERTICAL_STAR or 0) | PARTICLE_DUST, 0)
+        if e.fromSTJ then
+            m.vel.y = m.vel.y + 10
+        end
+    end
+
+    if (m.input & INPUT_B_PRESSED) ~= 0 then
+        return set_mario_action(m, ACT_DIVE, 0);
+    end
+
+    if (m.input & INPUT_Z_PRESSED) ~= 0 then
+        return set_mario_action(m, (e.fromSTJ and ACT_SPECIAL_GROUND_POUND or ACT_GROUND_POUND), 0);
+    end
+    
+    if e.fromSTJ then--SPECIAL WALL JUMP
+        m.peakHeight = m.pos.y--No scream
+        play_flip_sounds(m, 2, 3, 17);
+        set_mario_particle_flags(m, (m.actionTimer == 0 and (PARTICLE_VERTICAL_STAR | PARTICLE_DUST) or 0) | PARTICLE_SPARKLES, 0)
+        local yawDiff = ((m.intendedYaw - m.faceAngle.y + 0x8000) & 0xFFFF) - 0x8000
+        m.faceAngle.y = m.faceAngle.y + math.max(-0x350, math.min(yawDiff / 3, 0x350))
+    end
+
+    common_air_action_step(m, (e.fromSTJ and ACT_SPECIAL_TRIPLE_JUMP or ACT_DOUBLE_JUMP_LAND_STOP), (e.fromSTJ and CHAR_ANIM_FORWARD_SPINNING or CHAR_ANIM_SLIDEJUMP), (e.fromSTJ and 0 or AIR_STEP_CHECK_LEDGE_GRAB));
+
+    m.actionTimer = m.actionTimer + 1
+    return
+end
+
+function act_ground_pound(m)--[4] PATCHED GROUND POUND
+    local e = gMarioStateExtras[m.playerIndex]
+    local s = gPlayerSyncTable[m.playerIndex]
+    local stepResult
+    local yOffset
+
+    play_sound_if_no_flag(m, SOUND_ACTION_THROW, MARIO_ACTION_SOUND_PLAYED);
+
+    --AIR DIVE
+    if (m.input & INPUT_B_PRESSED) ~= 0 and s.usingHybird then
+        mario_set_forward_vel(m, 22.2)
+        m.vel.y = 37.7
+        set_mario_action(m, ACT_DIVE, 0)
+        m.faceAngle.y = m.intendedYaw
+        set_mario_particle_flags(m, PARTICLE_MIST_CIRCLE, 0)
+        play_sound(SOUND_GENERAL_SWISH_WATER, m.marioObj.header.gfx.cameraToObject)
+        
+        return
+    end
+
+    if (m.actionState == 0) and not e.GPcontinue then
+        if (m.actionTimer < 10) then
+            yOffset = 20 - 2 * m.actionTimer
+            if (m.pos.y + yOffset + 160.0 < m.ceilHeight) then
+                m.pos.y = m.pos.y + yOffset
+                m.peakHeight = m.pos.y
+                vec3f_copy(m.marioObj.header.gfx.pos, m.pos)
+            end
+        end
+
+        m.vel.y = -50.0
+        mario_set_forward_vel(m, 0.0)
+
+        set_character_animation(m, (m.actionArg == 0 and CHAR_ANIM_START_GROUND_POUND or CHAR_ANIM_TRIPLE_JUMP_GROUND_POUND))
+        if (m.actionTimer == 0) then
+            play_sound(SOUND_ACTION_SPIN, m.marioObj.header.gfx.cameraToObject)
+        end
+
+        m.actionTimer = m.actionTimer + 1
+        if (m.actionTimer >= m.marioObj.header.gfx.animInfo.curAnim.loopEnd + 4) then
+            play_character_sound(m, CHAR_SOUND_GROUND_POUND_WAH)
+            m.actionState = 1
+        end
+    else
+        set_character_animation(m, CHAR_ANIM_GROUND_POUND)
+
+        stepResult = perform_air_step(m, 0);
+        if (stepResult == AIR_STEP_LANDED) then
+            if s.allowfaDa then
+                if should_get_stuck_in_ground(m) ~= 0 then
+                    m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
+                    play_mario_sound(m, 0, CHAR_SOUND_OOOF2)
+                    set_mario_particle_flags(m, PARTICLE_MIST_CIRCLE, 0)
+                    return set_mario_action(m, ACT_BUTT_STUCK_IN_GROUND, 0)
+                end
+
+                if check_fall_damage(m, ACT_HARD_BACKWARD_GROUND_KB) ~= 0 then
+                    return 1
+                end
+            end
+            play_mario_heavy_landing_sound(m, SOUND_ACTION_TERRAIN_HEAVY_LANDING)
+            set_mario_particle_flags(m, (PARTICLE_MIST_CIRCLE | PARTICLE_HORIZONTAL_STAR), false);
+            set_mario_action(m, ACT_GROUND_POUND_LAND, 0)
+            if (m.playerIndex == 0) then 
+                set_camera_shake_from_hit(SHAKE_GROUND_POUND) 
+            end
+        end
+    end
+end
+
+local function act_star_spin(m)--[5] GALAXY SPIN / STAR SPIN / SPIN JUMP
+    local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)
+    local e = gMarioStateExtras[m.playerIndex]
+    local s = gPlayerSyncTable[m.playerIndex]
+    local yawDiff = (m.intendedYaw - m.faceAngle.y) 
+    local starTimer = 14
+
+    if m.actionTimer == 0 then
+        m.faceAngle.y = m.intendedYaw
+        starVoices = {CHAR_SOUND_PUNCH_HOO, CHAR_SOUND_HOOHOO}
+        selVoice = math.random(1, #starVoices)
+        play_mario_sound(m, (e.fromGround and SOUND_ACTION_TWIRL or SOUND_GENERAL_SWISH_AIR_2), starVoices[selVoice])
+        play_sound_with_freq_scale(SOUND_GENERAL2_STAR_APPEARS, m.marioObj.header.gfx.cameraToObject, 1.4)
+        queue_rumble_data_mario(m, 0.75, (e.fromGround and 3 or 16))
+        set_mario_animation(m, CHAR_ANIM_RUNNING_UNUSED)--Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
+        smlua_anim_util_set_animation(m.marioObj, (e.fromGround and "star_spin_ground" or "star_spin"))
+    end
+
+    set_mario_particle_flags(m, (m.actionTimer < starTimer and PARTICLE_SPARKLES | ((not e.fromGround and m.actionTimer == 3) and PARTICLE_MIST_CIRCLE or 0) or 0), 0)
+
+    if m.intendedMag > 0 then
+        mario_set_forward_vel(m, math.max(math.min(m.forwardVel + (math.abs(yawDiff) > 0x4000 and -2 or 0.5), 80), -20))
+    end
+
+    if m.actionTimer < starTimer then
+        if (m.marioObj.collidedObjInteractTypes & INTERACT_GRABBABLE) ~= 0 and mario_check_object_grab(m) then
+            local mColObj = mario_get_collided_object(m, INTERACT_GRABBABLE)
+            local objID = get_id_from_behavior(mColObj.behavior)
+            local Browser = obj_get_first_with_behavior_id(id_bhvBowser)
+            
+            m.usedObj = mColObj
+
+            if (m.usedObj.oInteractionSubtype & INT_SUBTYPE_GRABS_MARIO) == 0 and objID ~= id_bhvBobomb and not obj_check_hitbox_overlap(m.marioObj, Browser) then 
+                mario_grab_used_object(m)
+
+                if m.heldObj ~= nil then
+                    m.marioBodyState.grabPos = GRAB_POS_LIGHT_OBJ
+                end
+            end
+        end
+    else
+        if (m.input & INPUT_B_PRESSED) ~= 0 then
+            if m.forwardVel < 35 then
+                m.faceAngle.y = m.intendedYaw
+                m.vel.y = 45
+                mario_set_forward_vel(m, m.forwardVel * 1.35)
+                play_sound_with_freq_scale((math.abs(yawDiff) > 0x4000 and SOUND_GENERAL_SWISH_WATER or SOUND_GENERAL_SWISH_AIR), m.marioObj.header.gfx.cameraToObject, 1.4)
+                return set_mario_action(m, ACT_JUMP_KICK, 0)
+            else
+                return set_mario_action(m, ACT_DIVE, 0)
+            end
+        end
+    end
+
+    if stepResult == AIR_STEP_HIT_LAVA_WALL then
+        lava_boost_on_wall(m)
+        return
+    end
+
+    if stepResult == AIR_STEP_GRABBED_LEDGE then
+        e.didSpin = false
+        set_mario_action(m, ACT_LEDGE_GRAB, 0)
+    end
+    
+    if stepResult == AIR_STEP_HIT_WALL and not e.fromGround then
+        if m.actionTimer < (starTimer + 5) then
+            stop_sounds_from_source(m.marioObj.header.gfx.cameraToObject)
+            mario_bonk_reflection(m, false)
+            m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
+            m.vel.y = -m.vel.y
+            set_mario_particle_flags(m, PARTICLE_VERTICAL_STAR, 0)
+            play_mario_sound(m, 0, CHAR_SOUND_UH)
+            play_sound(SOUND_ACTION_HIT, m.marioObj.header.gfx.cameraToObject)
+            return set_mario_action(m, ACT_FREEFALL, 0)
+        else
+            return set_mario_action(m, ACT_AIR_HIT_WALL, 0)
+        end
+    elseif stepResult == AIR_STEP_LANDED then
+        if s.allowfaDa then
+            if should_get_stuck_in_ground(m) ~= 0 then
+                m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
+                play_mario_sound(m, 0, CHAR_SOUND_OOOF2)
+                set_mario_particle_flags(m, PARTICLE_MIST_CIRCLE, 0)
+                return set_mario_action(m, ACT_FEET_STUCK_IN_GROUND, 0)
+            end
+
+            if check_fall_damage(m, ACT_HARD_BACKWARD_GROUND_KB) ~= 0 then
+                return 1
+            end
+        end
+
+        return set_mario_action(m, (e.hObj and ACT_HOLD_FREEFALL_LAND or (e.fromGround and ACT_DOUBLE_JUMP_LAND_STOP or ACT_FREEFALL_LAND)), 0)
+    end
+
+    m.actionTimer = m.actionTimer + 1
 end
 
 local function act_water_spin(m)--GALAXY SWIM / STAR SWIM / SPIN SWIM
@@ -654,7 +845,6 @@ local function act_water_spin(m)--GALAXY SWIM / STAR SWIM / SPIN SWIM
     
     m.actionTimer = m.actionTimer + 1
 end
-
 
 local function act_water_dive(m)--WATER DIVE
     if not m or m.playerIndex == nil or not gMarioStateExtras[m.playerIndex] then
@@ -867,151 +1057,6 @@ local function act_dolphin_dive(m)--DOLPHIN DIVE
 
     m.marioObj.header.gfx.angle.x = m.vel.y * -0x100
     m.actionTimer = m.actionTimer + 1
-end
-
-local function act_star_spin(m)--GALAXY SPIN / STAR SPIN / SPIN JUMP
-    local stepResult = perform_air_step(m, 0)
-    local e = gMarioStateExtras[m.playerIndex]
-    update_air_without_turn(m);
-
-    if m.actionTimer == 0 then
-        m.faceAngle.y = m.intendedYaw
-        e.spinInput = 0
-        selVoice = math.random(1, 2)
-        play_mario_sound(m, SOUND_ACTION_TWIRL, (selVoice == 1 and CHAR_SOUND_PUNCH_HOO or CHAR_SOUND_HOOHOO))
-        play_sound_with_freq_scale(SOUND_MENU_COLLECT_SECRET, m.marioObj.header.gfx.cameraToObject, 1.75)
-        mario_set_forward_vel(m, math.abs(m.forwardVel))
-        set_mario_animation(m, CHAR_ANIM_RUNNING_UNUSED)--Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
-        smlua_anim_util_set_animation(m.marioObj, (e.fromGround and "star_spin_ground" or "star_spin"))
-    end
-
-    if (m.marioObj.collidedObjInteractTypes & INTERACT_GRABBABLE) ~= 0 and mario_check_object_grab(m) then
-        local mColObj = mario_get_collided_object(m, INTERACT_GRABBABLE)
-        local objID = get_id_from_behavior(mColObj.behavior)
-        local Browser = obj_get_first_with_behavior_id(id_bhvBowser)
-        
-        m.usedObj = mColObj
-
-        if (m.usedObj.oInteractionSubtype & INT_SUBTYPE_GRABS_MARIO) == 0 and objID ~= id_bhvBobomb and not obj_check_hitbox_overlap(m.marioObj, Browser) then 
-            mario_grab_used_object(m)
-
-            if m.heldObj ~= nil then
-                m.marioBodyState.grabPos = GRAB_POS_LIGHT_OBJ
-            end
-        end
-    end
-
-    if m.intendedMag > 0 then
-        local yawDiff = (m.intendedYaw - m.faceAngle.y) 
-        mario_set_forward_vel(m, math.max(math.min(m.forwardVel + (math.abs(yawDiff) > 0x4000 and -0.7 or 0.1), 80), -8))
-    end
-
-    if stepResult == AIR_STEP_HIT_LAVA_WALL then
-        lava_boost_on_wall(m)
-        return
-    end
-
-    if (m.controller.buttonPressed & Z_TRIG) ~= 0 then
-        set_mario_action(m, ACT_GROUND_POUND, 0)
-        return
-    end
-
-    if stepResult == AIR_STEP_LANDED then
-        if e.fromGround then
-            if m.marioObj.header.gfx.animInfo.animID ~= CHAR_ANIM_LAND_FROM_SINGLE_JUMP and (m.input & INPUT_NONZERO_ANALOG) == 0 then
-                play_mario_landing_sound(m, SOUND_ACTION_TERRAIN_LANDING)
-                set_mario_animation(m, CHAR_ANIM_LAND_FROM_SINGLE_JUMP)
-            elseif m.marioObj.header.gfx.animInfo.animID == CHAR_ANIM_LAND_FROM_SINGLE_JUMP then
-                m.forwardVel = 0
-            end
-            
-            if (m.input & INPUT_NONZERO_ANALOG) ~= 0 then
-                set_mario_action(m, (e.hObj and ACT_HOLD_WALKING or ACT_WALKING), 0)
-            end
-
-            if m.marioObj.header.gfx.animInfo.animFrame >= 35 then
-                set_mario_action(m, (e.hObj and ACT_HOLD_IDLE or ACT_IDLE), 0)
-            end
-        else
-            set_mario_action(m, (e.hObj and ACT_HOLD_FREEFALL_LAND or ACT_FREEFALL_LAND), 0)
-        end
-        return
-    end
-
-    if m.actionTimer < 10 then
-        if stepResult == AIR_STEP_HIT_WALL and not e.fromGround then
-            stop_sounds_from_source(m.marioObj.header.gfx.cameraToObject)
-            mario_bonk_reflection(m, false)
-            set_mario_animation(m, CHAR_ANIM_GENERAL_FALL)
-            m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
-            play_mario_sound(m, 0, CHAR_SOUND_UH)
-        end
-        e.spinSpeed = e.spinSpeed * 0.78
-        set_mario_particle_flags(m, PARTICLE_SPARKLES | ((not e.fromGround and m.actionTimer == 3) and PARTICLE_MIST_CIRCLE or 0), 0)
-    else
-        set_mario_action(m, ACT_STAR_SPIN_END, 0)
-    end
-
-    m.actionTimer = m.actionTimer + 1
-    return false
-end
-
-local function act_star_spin_end(m)--GALAXY SPIN END / STAR SPIN END / SPIN JUMP END
-    local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)
-    local e = gMarioStateExtras[m.playerIndex]
-    local s = gPlayerSyncTable[m.playerIndex]
-
-    if m.intendedMag > 0 then
-        local yawDiff = (m.intendedYaw - m.faceAngle.y)
-        mario_set_forward_vel(m, math.max(math.min(m.forwardVel + (math.abs(yawDiff) > 0x4000 and -2 or 0.1), 80), -15))
-    end
-    
-    m.marioObj.header.gfx.angle.y = limit_angle(m.faceAngle.y)
-
-    if stepResult == AIR_STEP_HIT_LAVA_WALL then
-        lava_boost_on_wall(m)
-        return
-    end
-
-    if stepResult == AIR_STEP_GRABBED_LEDGE then
-        e.didSpin = false
-        set_mario_action(m, ACT_LEDGE_GRAB, 0)
-    elseif stepResult == AIR_STEP_LANDED then
-        if s.allowfaDa then
-            if should_get_stuck_in_ground(m) ~= 0 then
-                m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
-                play_mario_sound(m, 0, CHAR_SOUND_OOOF2)
-                set_mario_particle_flags(m, PARTICLE_MIST_CIRCLE, 0)
-                return set_mario_action(m, ACT_FEET_STUCK_IN_GROUND, 0)
-            end
-
-            if check_fall_damage(m, ACT_HARD_BACKWARD_GROUND_KB) ~= 0 then
-                return 1
-            end
-        end
-
-        return set_mario_action(m, (e.hObj and ACT_HOLD_FREEFALL_LAND or ACT_FREEFALL_LAND), 0)
-    end
-
-    if stepResult == AIR_STEP_HIT_WALL then
-        set_mario_action(m, ACT_AIR_HIT_WALL, 0)
-        return
-    end
-
-    if (m.input & INPUT_B_PRESSED) ~= 0 then
-        if m.forwardVel < 35 then
-            m.faceAngle.y = m.intendedYaw
-            m.vel.y = 45
-            mario_set_forward_vel(m, m.forwardVel * 1.35)
-            set_mario_action(m, ACT_JUMP_KICK, 0)
-        else
-            set_mario_action(m, ACT_DIVE, 0)
-            return false
-        end
-    elseif (m.controller.buttonPressed & Z_TRIG) ~= 0 then
-        set_mario_action(m, ACT_GROUND_POUND, 0)
-        return false
-    end
 end
 
 function act_roll(m)--ODYSSEY ROLL
@@ -1515,161 +1560,6 @@ local function act_water_ground_pound_land(m)--WATER GROUND POUND LAND
     m.actionTimer = m.actionTimer + 1
 end
 
-local function act_wall_slide(m)--WALL SLIDE
-    local e = gMarioStateExtras[m.playerIndex]
-    local stepResult = perform_air_step(m, 0)
-    e.savedWallSlideHeight = m.pos.y
-    e.savedWallSlide = true
-
-    if m.actionTimer == 0 then
-        e.animFrame = 0
-        e.stored_wall_speed = (e.fromSTJ and 70 or m.forwardVel)
-    end
-
-    if (not m.wall or e.fromSTJ) and m.actionTimer > (e.fromSTJ and 10 or 2) then
-        if e.fromSTJ then
-            m.faceAngle.y = limit_angle(m.faceAngle.y + 0x8000)
-            play_mario_sound(m, SOUND_ACTION_BONK, CHAR_SOUND_UH)
-        end
-        mario_set_forward_vel(m, (e.fromSTJ and -20 or 0))
-        return set_mario_action(m, ACT_FREEFALL, 0)
-    end
-
-    if stepResult == AIR_STEP_LANDED then
-        mario_set_forward_vel(m, 0.0)
-        if check_fall_damage_or_get_stuck(m, ACT_HARD_BACKWARD_GROUND_KB) == 0 then
-            return set_mario_action(m, ACT_FREEFALL_LAND, 0)
-        end
-    end
-
-    if (m.input & INPUT_A_PRESSED) ~= 0 then
-        m.vel.y = 52.0
-        mario_set_forward_vel(m, e.stored_wall_speed)
-        if e.fromWall then
-            e.twirlWalls = e.twirlWalls - 1
-        end
-        return set_mario_action(m, ACT_WALL_KICK_AIR, 0)
-    end
-
-    e.stored_wall_speed = math.max(-1, e.stored_wall_speed - 5)
-    set_mario_particle_flags(m, PARTICLE_DUST, 0)
-    mario_set_forward_vel(m, -1)
-
-    play_sound(SOUND_MOVING_TERRAIN_SLIDE, m.marioObj.header.gfx.cameraToObject)
-    set_mario_animation(m, (e.fromSTJ and CHAR_ANIM_SLIDE_KICK or CHAR_ANIM_START_WALLKICK))
-    if e.fromSTJ then
-        m.marioObj.header.gfx.angle.y = limit_angle(m.faceAngle.y + 0x8000)
-    end
-
-    m.actionTimer = m.actionTimer + 1
-end
-
-local function act_wall_slide_gravity(m)
-    m.vel.y = m.vel.y - 2
-    if m.vel.y < -30 then
-        m.vel.y = -30
-    end
-end
-
-local function act_air_hit_wall(m)
-    local e = gMarioStateExtras[m.playerIndex]
-
-    if m.heldObj ~= nil then--Currently spams the sound of bonking for a few seconds, perhaps there's a better method to do this?
-        mario_bonk_reflection(m, false)
-        set_mario_action(m, ACT_HOLD_FREEFALL, 0)
-        return
-    end
-
-    if m.actionTimer <= 1 and (m.input & INPUT_A_PRESSED) ~= 0 then
-        m.vel.y = 52.0
-        m.faceAngle.y = limit_angle(m.faceAngle.y + 0x8000)
-        if e.fromWall then
-            e.twirlWalls = e.twirlWalls - 1
-        end
-        return set_mario_action(m, ACT_WALL_KICK_AIR, 0)
-    else
-        if m.vel.y > 0 and m.forwardVel >= 38.0 then
-            m.vel.y = 0
-        end
-        m.faceAngle.y = limit_angle(m.faceAngle.y + 0x8000)
-        set_mario_particle_flags(m, (m.forwardVel >= 38.0 and PARTICLE_VERTICAL_STAR or 0), 0)
-        return set_mario_action(m, ACT_WALL_SLIDE, 0)
-    end
-    
-    m.actionTimer = m.actionTimer + 1
-    return set_mario_animation(m, CHAR_ANIM_START_WALLKICK)
-end
-
-function act_ground_pound(m)
-    local e = gMarioStateExtras[m.playerIndex]
-    local s = gPlayerSyncTable[m.playerIndex]
-    local stepResult
-    local yOffset
-
-    play_sound_if_no_flag(m, SOUND_ACTION_THROW, MARIO_ACTION_SOUND_PLAYED);
-
-    --AIR DIVE
-    if (m.input & INPUT_B_PRESSED) ~= 0 and s.usingHybird then
-        mario_set_forward_vel(m, 22.2)
-        m.vel.y = 37.7
-        set_mario_action(m, ACT_DIVE, 0)
-        m.faceAngle.y = m.intendedYaw
-        set_mario_particle_flags(m, PARTICLE_MIST_CIRCLE, 0)
-        play_sound(SOUND_GENERAL_SWISH_WATER, m.marioObj.header.gfx.cameraToObject)
-        
-        return
-    end
-
-    if (m.actionState == 0) and not e.GPcontinue then
-        if (m.actionTimer < 10) then
-            yOffset = 20 - 2 * m.actionTimer
-            if (m.pos.y + yOffset + 160.0 < m.ceilHeight) then
-                m.pos.y = m.pos.y + yOffset
-                m.peakHeight = m.pos.y
-                vec3f_copy(m.marioObj.header.gfx.pos, m.pos)
-            end
-        end
-
-        m.vel.y = -50.0
-        mario_set_forward_vel(m, 0.0)
-
-        set_character_animation(m, (m.actionArg == 0 and CHAR_ANIM_START_GROUND_POUND or CHAR_ANIM_TRIPLE_JUMP_GROUND_POUND))
-        if (m.actionTimer == 0) then
-            play_sound(SOUND_ACTION_SPIN, m.marioObj.header.gfx.cameraToObject)
-        end
-
-        m.actionTimer = m.actionTimer + 1
-        if (m.actionTimer >= m.marioObj.header.gfx.animInfo.curAnim.loopEnd + 4) then
-            play_character_sound(m, CHAR_SOUND_GROUND_POUND_WAH)
-            m.actionState = 1
-        end
-    else
-        set_character_animation(m, CHAR_ANIM_GROUND_POUND)
-
-        stepResult = perform_air_step(m, 0);
-        if (stepResult == AIR_STEP_LANDED) then
-            if s.allowfaDa then
-                if should_get_stuck_in_ground(m) ~= 0 then
-                    m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
-                    play_mario_sound(m, 0, CHAR_SOUND_OOOF2)
-                    set_mario_particle_flags(m, PARTICLE_MIST_CIRCLE, 0)
-                    return set_mario_action(m, ACT_BUTT_STUCK_IN_GROUND, 0)
-                end
-
-                if check_fall_damage(m, ACT_HARD_BACKWARD_GROUND_KB) ~= 0 then
-                    return 1
-                end
-            end
-            play_mario_heavy_landing_sound(m, SOUND_ACTION_TERRAIN_HEAVY_LANDING)
-            set_mario_particle_flags(m, (PARTICLE_MIST_CIRCLE | PARTICLE_HORIZONTAL_STAR), false);
-            set_mario_action(m, ACT_GROUND_POUND_LAND, 0)
-            if (m.playerIndex == 0) then 
-                set_camera_shake_from_hit(SHAKE_GROUND_POUND) 
-            end
-        end
-    end
-end
-
 function act_dive_slide(m)--SUNSHINE DIVE SLIDE / BODY SLAM
     common_slide_action(m, ACT_STOMACH_SLIDE_STOP , ACT_FREEFALL, CHAR_ANIM_DIVE);
     local e = gMarioStateExtras[m.playerIndex]
@@ -1751,41 +1641,6 @@ function act_dive_slide(m)--SUNSHINE DIVE SLIDE / BODY SLAM
     end
 
     m.actionTimer = m.actionTimer + 1
-end
-
-function act_wall_kick_air(m)
-    local e = gMarioStateExtras[m.playerIndex]
-
-    if m.actionTimer == 0 then
-        swjVoice = {CHAR_SOUND_PUNCH_YAH, CHAR_SOUND_PUNCH_WAH, CHAR_SOUND_PUNCH_HOO, CHAR_SOUND_WAH2, CHAR_SOUND_HOOHOO}
-        selVoice = math.random(1, #swjVoice)
-        play_character_sound_offset(m, (e.fromSTJ and swjVoice[selVoice] or CHAR_SOUND_YAH_WAH_HOO), (e.fromSTJ and 0 or math.random(0, 2) << 16))
-        set_mario_particle_flags(m, (e.fromSTJ and PARTICLE_VERTICAL_STAR or 0) | PARTICLE_DUST, 0)
-        if e.fromSTJ then
-            m.vel.y = m.vel.y + 10
-        end
-    end
-
-    if (m.input & INPUT_B_PRESSED) ~= 0 then
-        return set_mario_action(m, ACT_DIVE, 0);
-    end
-
-    if (m.input & INPUT_Z_PRESSED) ~= 0 then
-        return set_mario_action(m, (e.fromSTJ and ACT_SPECIAL_GROUND_POUND or ACT_GROUND_POUND), 0);
-    end
-
-    if e.fromSTJ then--SPECIAL WALL JUMP
-        m.peakHeight = m.pos.y--No scream
-        play_flip_sounds(m, 2, 3, 17);
-        set_mario_particle_flags(m, (m.actionTimer == 0 and (PARTICLE_VERTICAL_STAR | PARTICLE_DUST) or 0) | PARTICLE_SPARKLES, 0)
-        local yawDiff = ((m.intendedYaw - m.faceAngle.y + 0x8000) & 0xFFFF) - 0x8000
-        m.faceAngle.y = m.faceAngle.y + math.max(-0x350, math.min(yawDiff / 3, 0x350))
-    end
-
-    common_air_action_step(m, (e.fromSTJ and ACT_SPECIAL_TRIPLE_JUMP or ACT_JUMP_LAND), (e.fromSTJ and CHAR_ANIM_FORWARD_SPINNING or CHAR_ANIM_SLIDEJUMP), (e.fromSTJ and 0 or AIR_STEP_CHECK_LEDGE_GRAB));
-
-    m.actionTimer = m.actionTimer + 1
-    return
 end
 
 --figure out on how to gain speed off slopes but also not too crazy neither off very steep, flatish slopes, slippery, and terrain slopes.
@@ -2743,31 +2598,34 @@ end
 
 local function mario_on_set_action(m)
     local s = gPlayerSyncTable[m.playerIndex]
-    if not m or m.playerIndex == nil or not gMarioStateExtras[m.playerIndex] then 
-        return 
-    end
+    local e = gMarioStateExtras[m.playerIndex]
+    local onSlope = should_begin_sliding(m)
+
     if not s.usingHybird then 
         return 
     end
-    local e = gMarioStateExtras[m.playerIndex]
 
     if (m.action & ACT_FLAG_MOVING) ~= 0 then
         e.savedWallSlide = false
     end
 
+    --CHEESE PREVENTION
+    if onSlope ~= 0 then
+        e.spinCooldown = 10
+    end
+
     if (m.floorHeight == m.pos.y) or (m.action & ACT_FLAG_SWIMMING) ~= 0 or (m.action & ACT_FLAG_ON_POLE) ~= 0 then
+        e.didSpin = false
         e.fromGround = true
         e.didAirDash = false
-        e.didSpin = false
         e.dashPress = 0
         e.didTwiAir = false
         e.didTwiJump = false
+        e.twirlWalls = 2
+        e.fromWall = false
         e.inTwiAir = false
         e.fromSTJ = false
         e.fromGPJ = false
-
-        e.twirlWalls = 2
-        e.fromWall = false
     end
 
     if m.action == ACT_WALL_SLIDE then
@@ -2794,8 +2652,6 @@ local function mario_on_set_action(m)
         m.marioBodyState.allowPartRotation = 0
         m.marioBodyState.torsoAngle.x = 0
         m.marioBodyState.torsoAngle.y = 0
-    elseif m.action == ACT_LEDGE_GRAB then
-        e.rotAngle = m.forwardVel
     elseif m.action ~= ACT_GRABBED then
         e.grabEscape = 0
         e.grabStruggle = false
@@ -2824,9 +2680,7 @@ end
 
 local function mario_update(m)
     local s = gPlayerSyncTable[m.playerIndex]
-    if not m or m.playerIndex == nil or not gMarioStateExtras[m.playerIndex] then 
-        return 
-    end
+    local e = gMarioStateExtras[m.playerIndex]
 
     if not s.usingHybird then 
         if m.action == ACT_STAR_SPIN or m.action == ACT_WALL_SLIDE then
@@ -2834,10 +2688,6 @@ local function mario_update(m)
         end
         return 
     end
-
-    local e = gMarioStateExtras[m.playerIndex]
-
-    mario_update_spin_input(m)
 
     if e.groundPoundCooldown > 0 then
         e.groundPoundCooldown = e.groundPoundCooldown - 1
@@ -2849,6 +2699,11 @@ local function mario_update(m)
 
     if e.SRollTimer > 0 then
         e.SRollTimer = e.SRollTimer - 1
+    end
+
+    --LANDING FROM AN WALL KICK OR STAR SPIN
+    if (m.prevAction == ACT_WALL_KICK_AIR or m.prevAction == ACT_STAR_SPIN) and m.action == ACT_DOUBLE_JUMP_LAND_STOP then
+        play_mario_landing_sound_once(m, SOUND_ACTION_TERRAIN_LANDING)
     end
 
     if m.action == ACT_STOMACH_SLIDE then--Getting up from an stomach slide, happens when fully sliding backwards, an forward slide that didn't start from an stomach slide is an dive slide.
@@ -3277,7 +3132,7 @@ local function inputs_command(msg)
     return true-- = not an global message
 end
 
----------------------- POP-UP ------------------------
+--[POP UP]
 
 local shownOnce = false
 
@@ -3287,9 +3142,7 @@ hook_event(HOOK_ON_PLAYER_CONNECTED, function(p)
     djui_popup_create("\n\\#ffdd00\\Hybrid \\#ffa600\\Moveset\n\\#ffffff\\created by:\n\\#46ff40\\MrCloxia\\#ffffff\\ and \\#ff91ca\\Sibottle\n\n\\#ffffff\\Type \\#ffc75e\\'/inputs'\\#ffffff\\ to know more about the moveset.", 5)
 end)
 
----------------
--- Hooks --
----------------
+--[HOOKS]
 
 hook_mod_menu_text("\\#ffdd00\\==-[\\#de1212\\ General \\#3c99d6\\Settings \\#ffa600\\]-==")
 hook_mod_menu_checkbox("Enable Moveset:", gPlayerSyncTable[0].usingHybird, hybird_cmd)
@@ -3360,7 +3213,6 @@ hook_mario_action(ACT_GRABBED, { every_frame = act_grabbed })
 
 hook_mario_action(ACT_FAKE_FREEFALL, { every_frame = act_fake_freefall })
 hook_mario_action(ACT_STAR_SPIN, { every_frame = act_star_spin }, INT_KICK)
-hook_mario_action(ACT_STAR_SPIN_END, { every_frame = act_star_spin_end })
 hook_mario_action(ACT_WALL_SLIDE, { every_frame = act_wall_slide, gravity = act_wall_slide_gravity })
 hook_mario_action(ACT_CUSTOM_AIR_HIT_WALL, { every_frame = act_air_hit_wall })
 hook_mario_action(ACT_ROLL, { every_frame = act_roll}, INT_TRIP)
