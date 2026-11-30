@@ -561,7 +561,7 @@ local function act_star_spin(m)--[5] GALAXY SPIN / STAR SPIN / SPIN JUMP
         starVoices = {CHAR_SOUND_PUNCH_HOO, CHAR_SOUND_HOOHOO}
         selVoice = math.random(1, #starVoices)
         play_mario_sound(m, (e.fromGround and SOUND_ACTION_TWIRL or SOUND_GENERAL_SWISH_AIR_2), starVoices[selVoice])
-        play_sound_with_freq_scale(SOUND_GENERAL2_STAR_APPEARS, m.marioObj.header.gfx.cameraToObject, 1.4)
+        play_sound_with_freq_scale(SOUND_ARG_LOAD(SOUND_BANK_GENERAL2, 0x57, 0xFF, SOUND_DISCRETE), m.marioObj.header.gfx.cameraToObject, 1.4)
         queue_rumble_data_mario(m, 0.75, (e.fromGround and 3 or 16))
         set_mario_animation(m, CHAR_ANIM_RUNNING_UNUSED)--Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
         smlua_anim_util_set_animation(m.marioObj, (e.fromGround and "star_spin_ground" or "star_spin"))
