@@ -2998,8 +2998,6 @@ local function hud_render()
         djui_hud_render_texture_interpolated(airRings[oxygenIndex], prevPos.x+70 - airMeter.width/2*prevSize, prevPos.y-220 - airMeter.height/2*prevSize, prevSize,prevSize, airMeterpos.x+70 - airMeter.width/2*airSize, airMeterpos.y-220 - airMeter.height/2*airSize, airSize,airSize)
         -- djui_hud_render_rect(0,0,1920,1080)
     end
-
-    djui_hud_print_text(tostring(m.angleVel.y), 200,300,1,1)
 end
 
 local function bhv_recovery_heart_loop(o)
