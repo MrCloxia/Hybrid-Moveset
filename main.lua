@@ -10,13 +10,14 @@ check_fall_damage_or_get_stuck, common_air_action_step, perform_air_step, mario_
 --[CUSTOM ACTIONS]
 
 ACT_FAKE_FREEFALL = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
-ACT_CUSTOM_AIR_HIT_WALL = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR)
+ACT_REWORK_AIR_HIT_WALL = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR)
 ACT_WALL_SLIDE = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 
 ACT_STAR_SPIN = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
+ACT_STAR_SPIN_END = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 ACT_AIR_DASH = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
+ACT_FLYING_AIR_DASH = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_FLYING)
 ACT_ROLL = allocate_mario_action(ACT_GROUP_MOVING)
--- ACT_TWIRL_N_PLACE = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 ACT_WHIRLWIND_GROUND = allocate_mario_action(ACT_GROUP_MOVING)
 ACT_WHIRLWIND_AIR = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 ACT_DRILL_DOWN = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
@@ -43,11 +44,8 @@ ACT_EMOTE_SIT = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_IDLE)
 
 --gLevelValues.entryLevel = LEVEL_WF--LEVEL START DEBUG
 
------------------------------------
-------------- Extra ------------
-----------------------------------
-
 local MAX_OXYGEN = 0x900
+local starTimer = 14
 
 local SPINACTIONS = {
     [ACT_JUMP] = true,
@@ -66,6 +64,7 @@ local SPINACTIONS = {
     [ACT_FLYING] = true,
     [ACT_WATER_JUMP] = true,
     [ACT_AIR_DASH] = true,
+    [ACT_FLYING_AIR_DASH] = true,
     [ACT_BUTT_SLIDE_AIR] = true,
     [ACT_TOP_OF_POLE_JUMP] = true,
     [ACT_GRABBED_JUMP] = true
@@ -79,7 +78,8 @@ local AIRDASHACTIONS = {
     [ACT_DIVE] = true,
     [ACT_FREEFALL] = true,
     [ACT_WALL_KICK_AIR] = true,
-    [ACT_STAR_SPIN] = true
+    [ACT_STAR_SPIN] = true,
+    [ACT_STAR_SPIN_END] = true
 }
 
 local SHINESPINACTIONS = {
@@ -134,7 +134,9 @@ local ALLOWPOUND = {
     [ACT_TOP_OF_POLE_JUMP] = true,
     [ACT_GRABBED_JUMP] = true,
     [ACT_STAR_SPIN] = true,
-    [ACT_AIR_DASH] = true
+    [ACT_STAR_SPIN_END] = true,
+    [ACT_AIR_DASH] = true,
+    [ACT_FLYING_AIR_DASH] = true
 }
 
 local HOLDACTIONS = {
@@ -158,7 +160,7 @@ local HOLDACTIONS = {
 }
 
 local convert_actions = {
-    [ACT_AIR_HIT_WALL] = ACT_CUSTOM_AIR_HIT_WALL,
+    [ACT_AIR_HIT_WALL] = ACT_REWORK_AIR_HIT_WALL,
     [ACT_SLIDE_KICK] = ACT_ROLL,
     [ACT_WATER_JUMP] = ACT_JUMP,
     [ACT_HOLD_WATER_JUMP] = ACT_HOLD_JUMP,
@@ -218,6 +220,7 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.animFrame = 0
     e.groundPoundCooldown = 0
     
+    e.starTimer = 0
     e.spinSpeed = 0
     e.spinBufferTimer = 0
     e.spinCooldown = 0
@@ -360,7 +363,7 @@ local function act_fake_freefall(m)--[0] FAKE FREEFALL
     common_air_action_step(m, ACT_FREEFALL, CHAR_ANIM_GENERAL_FALL, AIR_STEP_CHECK_LEDGE_GRAB | AIR_STEP_CHECK_HANG)
 end
 
-local function act_air_hit_wall(m)--[1] AIR HIT WALL (CUSTOM_AIR_HIT_WALL)
+local function act_air_hit_wall(m)--[1] AIR HIT WALL (REWORK_AIR_HIT_WALL)
     local e = gMarioStateExtras[m.playerIndex]
 
     if m.heldObj ~= nil then--Currently spams the sound of bonking for a few seconds, perhaps there's a better method to do this?
@@ -550,58 +553,14 @@ function act_ground_pound(m)--[4] PATCHED GROUND POUND
     end
 end
 
-local function act_star_spin(m)--[5] GALAXY SPIN / STAR SPIN / SPIN JUMP
+function starSpin_states(m)
     local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB | AIR_STEP_CHECK_HANG)
-    local e = gMarioStateExtras[m.playerIndex]
     local s = gPlayerSyncTable[m.playerIndex]
-    local starTimer = 14
-
-    if m.actionTimer == 0 then
-        m.faceAngle.y = m.intendedYaw
-        starVoices = {CHAR_SOUND_PUNCH_HOO, CHAR_SOUND_HOOHOO}
-        selVoice = math.random(1, #starVoices)
-        play_mario_sound(m, (e.fromGround and SOUND_ACTION_TWIRL or SOUND_GENERAL_SWISH_AIR_2), starVoices[selVoice])
-        play_sound_with_freq_scale(SOUND_ARG_LOAD(SOUND_BANK_GENERAL2, 0x57, 0xFF, SOUND_DISCRETE), m.marioObj.header.gfx.cameraToObject, 1.4)
-        queue_rumble_data_mario(m, 0.75, (e.fromGround and 3 or 16))
-        set_mario_animation(m, CHAR_ANIM_RUNNING_UNUSED)--Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
-        smlua_anim_util_set_animation(m.marioObj, (e.fromGround and "star_spin_ground" or "star_spin"))
-    end
-
+    local e = gMarioStateExtras[m.playerIndex]
     local yawDiff = (m.intendedYaw - m.faceAngle.y + 0x8000) % 0x10000 - 0x8000
-    set_mario_particle_flags(m, (m.actionTimer < starTimer and PARTICLE_SPARKLES | ((not e.fromGround and m.actionTimer == 3) and PARTICLE_MIST_CIRCLE or 0) or 0), 0)
 
     if m.intendedMag > 0 then
         mario_set_forward_vel(m, math.max(math.min(m.forwardVel + (math.abs(yawDiff) > 0x4000 and -2 or 0.5), 80), -20))
-    end
-
-    if m.actionTimer < starTimer then
-        if (m.marioObj.collidedObjInteractTypes & INTERACT_GRABBABLE) ~= 0 and mario_check_object_grab(m) then
-            local mColObj = mario_get_collided_object(m, INTERACT_GRABBABLE)
-            local objID = get_id_from_behavior(mColObj.behavior)
-            local Browser = obj_get_first_with_behavior_id(id_bhvBowser)
-            
-            m.usedObj = mColObj
-
-            if (m.usedObj.oInteractionSubtype & INT_SUBTYPE_GRABS_MARIO) == 0 and objID ~= id_bhvBobomb and not obj_check_hitbox_overlap(m.marioObj, Browser) then 
-                mario_grab_used_object(m)
-
-                if m.heldObj ~= nil then
-                    m.marioBodyState.grabPos = GRAB_POS_LIGHT_OBJ
-                end
-            end
-        end
-    else
-        if (m.input & INPUT_B_PRESSED) ~= 0 then
-            if m.forwardVel < 35 then
-                m.faceAngle.y = m.intendedYaw
-                m.vel.y = 45
-                mario_set_forward_vel(m, m.forwardVel * 1.35)
-                play_sound_with_freq_scale((math.abs(yawDiff) > 0x4000 and SOUND_GENERAL_SWISH_WATER or SOUND_GENERAL_SWISH_AIR), m.marioObj.header.gfx.cameraToObject, 1.4)
-                return set_mario_action(m, ACT_JUMP_KICK, 0)
-            else
-                return set_mario_action(m, ACT_DIVE, 0)
-            end
-        end
     end
 
     if stepResult == AIR_STEP_HIT_LAVA_WALL then
@@ -620,7 +579,7 @@ local function act_star_spin(m)--[5] GALAXY SPIN / STAR SPIN / SPIN JUMP
     end
     
     if stepResult == AIR_STEP_HIT_WALL and not e.fromGround then
-        if m.actionTimer < starTimer then
+        if e.starTimer < starTimer then
             stop_sounds_from_source(m.marioObj.header.gfx.cameraToObject)
             mario_bonk_reflection(m, false)
             m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
@@ -648,13 +607,73 @@ local function act_star_spin(m)--[5] GALAXY SPIN / STAR SPIN / SPIN JUMP
 
         return set_mario_action(m, (e.hObj and ACT_HOLD_FREEFALL_LAND or (e.fromGround and ACT_DOUBLE_JUMP_LAND_STOP or ACT_FREEFALL_LAND)), 0)
     end
+end
 
+local function act_star_spin(m)--[5] (1) GALAXY SPIN / STAR SPIN / SPIN JUMP
+    local e = gMarioStateExtras[m.playerIndex]
+
+    if m.actionTimer == 0 then
+        e.starTimer = 0
+        m.faceAngle.y = m.intendedYaw
+        starVoices = {CHAR_SOUND_PUNCH_HOO, CHAR_SOUND_HOOHOO}
+        selVoice = math.random(1, #starVoices)
+        play_mario_sound(m, (e.fromGround and SOUND_ACTION_TWIRL or SOUND_GENERAL_SWISH_AIR_2), starVoices[selVoice])
+        play_sound_with_freq_scale(SOUND_ARG_LOAD(SOUND_BANK_GENERAL2, 0x57, 0xFF, SOUND_DISCRETE), m.marioObj.header.gfx.cameraToObject, 1.4)
+        queue_rumble_data_mario(m, 0.75, (e.fromGround and 3 or 16))
+        set_mario_animation(m, CHAR_ANIM_BREAKDANCE)--Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
+        smlua_anim_util_set_animation(m.marioObj, (e.fromGround and "star_spin_ground" or "star_spin"))
+    end
+
+    set_mario_particle_flags(m, (m.actionTimer < starTimer and PARTICLE_SPARKLES | ((not e.fromGround and m.actionTimer == 3) and PARTICLE_MIST_CIRCLE or 0) or 0), 0)
+    starSpin_states(m)
+
+    if m.actionTimer < starTimer then
+        if (m.marioObj.collidedObjInteractTypes & INTERACT_GRABBABLE) ~= 0 and mario_check_object_grab(m) then
+            local mColObj = mario_get_collided_object(m, INTERACT_GRABBABLE)
+            local objID = get_id_from_behavior(mColObj.behavior)
+            local Browser = obj_get_first_with_behavior_id(id_bhvBowser)
+            
+            m.usedObj = mColObj
+
+            if (m.usedObj.oInteractionSubtype & INT_SUBTYPE_GRABS_MARIO) == 0 and objID ~= id_bhvBobomb and not obj_check_hitbox_overlap(m.marioObj, Browser) then 
+                mario_grab_used_object(m)
+
+                if m.heldObj ~= nil then
+                    m.marioBodyState.grabPos = GRAB_POS_LIGHT_OBJ
+                end
+            end
+        end
+    else
+        set_mario_action(m, ACT_STAR_SPIN_END, 0)
+    end
+
+    e.starTimer = e.starTimer + 1
     m.actionTimer = m.actionTimer + 1
+end
+
+--STAR SPIN END only exists just so you don't break boxes on landing or hitting players after the sparkles.
+local function act_star_spin_end(m)--[5] (2) GALAXY SPIN END / STAR SPIN END / SPIN JUMP END
+    local yawDiff = (m.intendedYaw - m.faceAngle.y + 0x8000) % 0x10000 - 0x8000
+
+    starSpin_states(m)
+
+    if (m.input & INPUT_B_PRESSED) ~= 0 then
+        if m.forwardVel < 35 then
+            m.faceAngle.y = m.intendedYaw
+            m.vel.y = 45
+            mario_set_forward_vel(m, m.forwardVel * 1.35)
+            play_sound_with_freq_scale((math.abs(yawDiff) > 0x4000 and SOUND_GENERAL_SWISH_WATER or SOUND_GENERAL_SWISH_AIR), m.marioObj.header.gfx.cameraToObject, 1.4)
+            return set_mario_action(m, ACT_JUMP_KICK, 0)
+        else
+            return set_mario_action(m, ACT_DIVE, 0)
+        end
+    end
 end
 
 local function act_air_dash(m)--[6] AIR DASH
     local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)
     local yawDiff = (m.intendedYaw - m.faceAngle.y)
+    local wingCap = (m.flags & MARIO_WING_CAP) ~= 0
 
     if m.actionTimer == 0 then
         m.faceAngle.y = m.intendedYaw
@@ -666,8 +685,10 @@ local function act_air_dash(m)--[6] AIR DASH
     elseif m.actionTimer == 1 then
         play_sound_with_freq_scale(SOUND_ACTION_FLYING_FAST, m.marioObj.header.gfx.cameraToObject, 2.45)
     end
-    
-    m.vel.y = -5
+
+    m.marioBodyState.wingFlutter = wingCap
+
+    m.vel.y = - (wingCap and 0 or 5)
     set_mario_particle_flags(m, (m.forwardVel > 5 and PARTICLE_DUST or 0) | (m.actionTimer == 0 and PARTICLE_VERTICAL_STAR or 0), 0)
 
     if m.intendedMag > 0 and m.actionTimer > 2 then
@@ -697,6 +718,10 @@ local function act_air_dash(m)--[6] AIR DASH
         return set_mario_action(m, ACT_SLIDE_KICK_SLIDE, 0)
     end
 
+    if (m.input & INPUT_B_PRESSED) ~= 0 and wingCap then
+        return set_mario_action(m, ACT_FLYING_AIR_DASH, 0)
+    end
+
     if (m.forwardVel <= 5 or (m.controller.buttonDown & A_BUTTON) == 0) and stepResult ~= AIR_STEP_GRABBED_LEDGE then
         if (m.controller.buttonDown & A_BUTTON) == 0 then
             stop_sounds_from_source(m.marioObj.header.gfx.cameraToObject)
@@ -706,6 +731,181 @@ local function act_air_dash(m)--[6] AIR DASH
         return set_mario_action(m, ACT_FREEFALL, 2)
     end
     
+    m.actionTimer = m.actionTimer + 1
+end
+
+local function act_flying_air_dash(m)--[6] (A) AIR DASH TRANSITION TO FLYING
+    local stepResult = perform_air_step(m, 0)
+    local yawDiff = ((m.intendedYaw - m.faceAngle.y + 0x8000) & 0xFFFF) - 0x8000
+    local wingCap = (m.flags & MARIO_WING_CAP) ~= 0
+    local flyLength = 12
+    
+    if not wingCap then
+        return set_mario_action(m, ACT_FREEFALL, 0)
+    end
+
+    if m.actionTimer == 0 then
+        set_mario_animation(m, CHAR_ANIM_FORWARD_SPINNING_FLIP)
+        play_character_sound_offset(m, CHAR_SOUND_YAHOO_WAHA_YIPPEE, math.random(3, 4) << 16)
+        play_sound(SOUND_ACTION_SPIN, m.marioObj.header.gfx.cameraToObject) 
+    elseif m.actionTimer == 13 then
+        play_sound(SOUND_ACTION_INTRO_UNK45E, m.marioObj.header.gfx.cameraToObject)
+    end
+
+    if m.actionTimer % 6 == 0 and m.actionTimer <= 12 then
+        play_sound(SOUND_ACTION_SPIN, m.marioObj.header.gfx.cameraToObject) 
+    end
+
+    if stepResult == AIR_STEP_HIT_WALL then
+        stop_sounds_from_source(m.marioObj.header.gfx.cameraToObject)
+        m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
+        set_mario_particle_flags(m, PARTICLE_VERTICAL_STAR, 0)
+        play_mario_sound(m, 0, CHAR_SOUND_UH)
+        play_sound(((m.flags & MARIO_METAL_CAP) ~= 0 and SOUND_ACTION_METAL_BONK or SOUND_ACTION_BONK), m.marioObj.header.gfx.cameraToObject)
+        return set_mario_action(m, ACT_BACKWARD_AIR_KB, 0)
+    end
+
+    if stepResult == AIR_STEP_HIT_LAVA_WALL then
+        lava_boost_on_wall(m)
+        return
+    end
+
+    if stepResult == AIR_STEP_LANDED then
+        return set_mario_action(m, ACT_DIVE_SLIDE, 0)
+    end
+
+    if m.marioObj.header.gfx.animInfo.animFrame == 20 then
+        return set_mario_action(m, ACT_FLYING, 1)
+    end
+
+    if m.intendedMag > 0 then
+        mario_set_forward_vel(m, math.max(math.min(m.forwardVel + (math.abs(yawDiff) > 0x4000 and -2 or 0.5), 80), 0))
+    end
+
+    m.faceAngle.y = m.faceAngle.y + math.max(-0x150, math.min(yawDiff / 3, 0x150))
+    m.marioObj.header.gfx.angle.x = -m.faceAngle.x
+    m.marioObj.header.gfx.angle.z = m.faceAngle.z
+    set_mario_particle_flags(m, (m.actionTimer < flyLength and PARTICLE_SPARKLES or 0) | PARTICLE_DUST, 0)
+    update_flying(m)
+    play_sound(SOUND_MOVING_FLYING, m.marioObj.header.gfx.cameraToObject)
+    adjust_sound_for_speed(m);
+
+    m.actionTimer = m.actionTimer + 1
+end
+
+local function act_whirlwind_gravity(m)
+    m.vel.y = m.vel.y - (m.vel.y > 0 and 4 or 1)
+    m.vel.y = math.max(m.vel.y, (m.actionTimer >= 80 and -45 or -23))
+end
+
+local function act_whirlwind_ground(m)--[7] (1) WHIRLWIND / TWIRL N SPIN / SUNSHINE SPIN on ground
+    local e = gMarioStateExtras[m.playerIndex]
+
+    local stepResult = perform_ground_step(m)
+
+    update_lava_boost_or_twirling(m)
+    update_air_without_turn(m);
+
+    mario_set_forward_vel(m, math.min(m.forwardVel, 8))
+    m.marioBodyState.handState = MARIO_HAND_OPEN
+
+    if m.actionTimer == 0 then
+        e.spinAngle = 0
+        e.spinSpeed = 10
+        set_mario_animation(m, CHAR_ANIM_TWIRL)
+    end
+
+    if (m.actionTimer % 2 == 0) then set_mario_particle_flags(m, PARTICLE_DUST | PARTICLE_BREATH, 0) end
+
+    if m.actionArg == 0 then
+        if (m.actionTimer == 3 or m.actionTimer == 6 or m.actionTimer == 9) then
+            play_sound_with_freq_scale(SOUND_ACTION_TWIRL, m.marioObj.header.gfx.cameraToObject, (m.actionTimer == 3 and 0.8 or m.actionTimer == 6 and 1 or m.actionTimer == 9 and 1.8))
+        end
+    end
+    
+    if stepResult == GROUND_STEP_NONE or stepResult == GROUND_STEP_HIT_WALL then
+        if (m.floor.type == SURFACE_INSTANT_QUICKSAND) or (m.floor.type == SURFACE_INSTANT_MOVING_QUICKSAND) then
+            set_mario_action(m, ACT_QUICKSAND_DEATH, 0)
+            return
+        elseif m.floor.type == SURFACE_BURNING then
+            hurt_and_set_mario_action(m, ACT_LAVA_BOOST, 0, 12)
+            return
+        elseif m.actionTimer >= 20 then
+            set_mario_action(m, ACT_TWIRL_LAND, 0)
+            return
+        else
+            if (m.input & INPUT_A_PRESSED) ~= 0 then
+                if (m.input & INPUT_B_PRESSED) ~= 0 then
+                    m.faceAngle.y = m.intendedYaw
+                    mario_set_forward_vel(m, math.max(math.min(m.forwardVel + 50, 100), 50))
+                    set_mario_action(m, ACT_DIVE, 0)
+                    return
+                else
+                    set_mario_action(m, ACT_WHIRLWIND_AIR, 1)
+                    play_character_sound_offset(m, CHAR_SOUND_YAHOO_WAHA_YIPPEE, math.random(0, 4) << 16)
+                end
+
+                m.vel.y = 80
+                
+                return
+            end
+
+            if math.abs(e.twirlSpeed) >= 0x700 and m.actionTimer > 10 then m.actionTimer = 10 end
+        end
+    elseif stepResult == GROUND_STEP_LEFT_GROUND then
+        set_mario_action(m, ACT_WHIRLWIND_AIR, 1)
+        return
+    end
+
+    if (e.twirlSFX % 3) == 0 then play_sound_with_freq_scale(SOUND_ACTION_TWIRL, m.marioObj.header.gfx.cameraToObject, random_float(1, 1.45)) end
+
+    e.spinAngle = e.spinAngle + (0x10000 * e.spinSpeed / 70)
+    m.marioObj.header.gfx.angle.y = e.spinAngle
+
+    m.actionTimer = m.actionTimer + 1
+    e.twirlSFX = e.twirlSFX + 1
+end
+
+local function act_whirlwind_air(m)--[7] (2) WHIRLWIND / TWIRL N SPIN / SUNSHINE SPIN on air
+    local e = gMarioStateExtras[m.playerIndex]
+
+    local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)
+    update_lava_boost_or_twirling(m)
+    update_air_without_turn(m);
+    m.marioBodyState.handState = MARIO_HAND_OPEN
+
+    if (m.actionTimer % 2 == 0) then set_mario_particle_flags(m, PARTICLE_DUST, 0) end
+
+    if m.actionTimer == 0 then
+        e.spinAngle = 0
+        e.spinSpeed = 10
+        set_mario_animation(m, CHAR_ANIM_TWIRL)
+    end
+
+    if m.actionArg == 0 then
+        if (m.actionTimer == 3 or m.actionTimer == 6 or m.actionTimer == 9) then
+            play_sound_with_freq_scale(SOUND_ACTION_TWIRL, m.marioObj.header.gfx.cameraToObject, (m.actionTimer == 3 and 0.8 or m.actionTimer == 6 and 1 or m.actionTimer == 9 and 1.8))
+        end
+    end
+
+    if stepResult == AIR_STEP_LANDED then
+        play_mario_landing_sound(m, SOUND_ACTION_TERRAIN_LANDING)
+        return set_mario_action(m, ((m.input & INPUT_NONZERO_ANALOG) ~= 0 or e.twirlSpeed >= 0x500) and ACT_WHIRLWIND_GROUND or ACT_TRIPLE_JUMP_LAND, 1)
+    elseif stepResult == AIR_STEP_HIT_WALL then
+        if e.twirlWalls <= 0 then mario_bonk_reflection(m, 1)
+        else
+            e.fromWall = true
+            return set_mario_action(m, ACT_AIR_HIT_WALL, 0)
+        end
+    end
+
+    if (m.input & INPUT_Z_DOWN) ~= 0 then
+        return set_mario_action(m, ACT_DRILL_DOWN, 0)
+    end
+
+    e.spinAngle = e.spinAngle + (0x10000 * e.spinSpeed / 70)
+    m.marioObj.header.gfx.angle.y = e.spinAngle
+
     m.actionTimer = m.actionTimer + 1
 end
 
@@ -1168,124 +1368,6 @@ function act_roll(m)--ODYSSEY ROLL
             set_mario_action(m, ACT_START_CROUCHING, 0)
         end
     end
-
-    m.actionTimer = m.actionTimer + 1
-end
-
-local function act_whirlwind_gravity(m)
-    m.vel.y = m.vel.y - (m.vel.y > 0 and 4 or 1)
-    m.vel.y = math.max(m.vel.y, (m.actionTimer >= 80 and -45 or -23))
-end
-
--- [7] WHIRLWIND on ground
-local function act_whirlwind_ground(m) 
-    local e = gMarioStateExtras[m.playerIndex]
-
-    local stepResult = perform_ground_step(m)
-
-    update_lava_boost_or_twirling(m)
-    update_air_without_turn(m);
-
-    mario_set_forward_vel(m, math.min(m.forwardVel, 8))
-
-    if m.actionTimer == 0 then
-        e.spinAngle = 0
-        e.spinSpeed = 10
-        m.marioBodyState.handState = MARIO_HAND_OPEN
-        set_mario_animation(m, CHAR_ANIM_TWIRL)
-    end
-
-    if (m.actionTimer % 2 == 0) then set_mario_particle_flags(m, PARTICLE_DUST | PARTICLE_BREATH, 0) end
-
-    if m.actionArg == 0 then
-        if (m.actionTimer == 3 or m.actionTimer == 6 or m.actionTimer == 9) then
-            play_sound_with_freq_scale(SOUND_ACTION_TWIRL, m.marioObj.header.gfx.cameraToObject, (m.actionTimer == 3 and 0.8 or m.actionTimer == 6 and 1 or m.actionTimer == 9 and 1.8))
-        end
-    end
-    
-    if stepResult == GROUND_STEP_NONE or stepResult == GROUND_STEP_HIT_WALL then
-        if (m.floor.type == SURFACE_INSTANT_QUICKSAND) or (m.floor.type == SURFACE_INSTANT_MOVING_QUICKSAND) then
-            set_mario_action(m, ACT_QUICKSAND_DEATH, 0)
-            return
-        elseif m.floor.type == SURFACE_BURNING then
-            hurt_and_set_mario_action(m, ACT_LAVA_BOOST, 0, 12)
-            return
-        elseif m.actionTimer >= 20 then
-            set_mario_action(m, ACT_TWIRL_LAND, 0)
-            return
-        else
-            if (m.input & INPUT_A_PRESSED) ~= 0 then
-                if (m.input & INPUT_B_PRESSED) ~= 0 then
-                    m.faceAngle.y = m.intendedYaw
-                    mario_set_forward_vel(m, math.max(math.min(m.forwardVel + 50, 100), 50))
-                    set_mario_action(m, ACT_DIVE, 0)
-                    return
-                else
-                    set_mario_action(m, ACT_WHIRLWIND_AIR, 1)
-                    play_character_sound_offset(m, CHAR_SOUND_YAHOO_WAHA_YIPPEE, math.random(0, 4) << 16)
-                end
-
-                m.vel.y = 80
-                
-                return
-            end
-
-            if math.abs(e.twirlSpeed) >= 0x700 and m.actionTimer > 10 then m.actionTimer = 10 end
-        end
-    elseif stepResult == GROUND_STEP_LEFT_GROUND then
-        set_mario_action(m, ACT_WHIRLWIND_AIR, 1)
-        return
-    end
-
-    if (e.twirlSFX % 3) == 0 then play_sound_with_freq_scale(SOUND_ACTION_TWIRL, m.marioObj.header.gfx.cameraToObject, random_float(1, 1.45)) end
-
-    e.spinAngle = e.spinAngle + (0x10000 * e.spinSpeed / 70)
-    m.marioObj.header.gfx.angle.y = e.spinAngle
-
-    m.actionTimer = m.actionTimer + 1
-    e.twirlSFX = e.twirlSFX + 1
-end
-
--- [7-2] WHIRLWIND on air
-local function act_whirlwind_air(m)
-    local e = gMarioStateExtras[m.playerIndex]
-
-    local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)
-    update_lava_boost_or_twirling(m)
-    update_air_without_turn(m);
-
-    if (m.actionTimer % 2 == 0) then set_mario_particle_flags(m, PARTICLE_DUST, 0) end
-
-    if m.actionTimer == 0 then
-        e.spinAngle = 0
-        e.spinSpeed = 10
-        m.marioBodyState.handState = MARIO_HAND_OPEN
-        set_mario_animation(m, CHAR_ANIM_TWIRL)
-    end
-
-    if m.actionArg == 0 then
-        if (m.actionTimer == 3 or m.actionTimer == 6 or m.actionTimer == 9) then
-            play_sound_with_freq_scale(SOUND_ACTION_TWIRL, m.marioObj.header.gfx.cameraToObject, (m.actionTimer == 3 and 0.8 or m.actionTimer == 6 and 1 or m.actionTimer == 9 and 1.8))
-        end
-    end
-
-    if stepResult == AIR_STEP_LANDED then
-        play_mario_landing_sound(m, SOUND_ACTION_TERRAIN_LANDING)
-        return set_mario_action(m, ((m.input & INPUT_NONZERO_ANALOG) ~= 0 or e.twirlSpeed >= 0x500) and ACT_WHIRLWIND_GROUND or ACT_TRIPLE_JUMP_LAND, 1)
-    elseif stepResult == AIR_STEP_HIT_WALL then
-        if e.twirlWalls <= 0 then mario_bonk_reflection(m, 1)
-        else
-            e.fromWall = true
-            return set_mario_action(m, ACT_AIR_HIT_WALL, 0)
-        end
-    end
-
-    if (m.input & INPUT_Z_DOWN) ~= 0 then
-        return set_mario_action(m, ACT_DRILL_DOWN, 0)
-    end
-
-    e.spinAngle = e.spinAngle + (0x10000 * e.spinSpeed / 70)
-    m.marioObj.header.gfx.angle.y = e.spinAngle
 
     m.actionTimer = m.actionTimer + 1
 end
@@ -2644,7 +2726,7 @@ local function mario_update(m)
     end
 
     --LANDING FROM AN WALL KICK OR STAR SPIN
-    if (m.prevAction == ACT_WALL_KICK_AIR or m.prevAction == ACT_STAR_SPIN) and m.action == ACT_DOUBLE_JUMP_LAND_STOP then
+    if (m.prevAction == ACT_WALL_KICK_AIR or m.prevAction == ACT_STAR_SPIN or m.prevAction == ACT_STAR_SPIN_END) and m.action == ACT_DOUBLE_JUMP_LAND_STOP then
         play_mario_landing_sound_once(m, SOUND_ACTION_TERRAIN_LANDING)
     end
 
@@ -2703,7 +2785,7 @@ local function mario_update(m)
 
     --ACTIONS TRANSITION TO GROUND POUND
     if ALLOWPOUND[m.action] and (m.input & INPUT_Z_PRESSED) ~= 0 then
-        set_mario_action(m, ACT_GROUND_POUND, 0)
+        set_mario_action(m, ACT_GROUND_POUND, (ACT_FLYING_AIR_DASH and 1 or 0))
     end
 
     --GROUND POUND JUMP
@@ -2888,12 +2970,14 @@ local function mario_update(m)
 
     --DEBUG FUNCTION
     if (m.controller.buttonPressed & Y_BUTTON) ~= 0 then
+        --m.flags = m.flags | MARIO_WING_CAP
         --m.specialTripleJump = true
         --m.health = 0x200
         --e.oxygenAmount = 0x100
         --m.vel.y = 100
         --spawn_sync_object(id_bhvBobomb, E_MODEL_BOBOMB_BUDDY, m.pos.x, m.pos.y, m.pos.z - 100, nil)
         --spawn_sync_object(id_bhvBreakableBoxSmall, E_MODEL_BREAKABLE_BOX_SMALL, m.pos.x, m.pos.y, m.pos.z - 100, nil)
+        --spawn_sync_object(id_bhvBreakableBox, E_MODEL_BREAKABLE_BOX, m.pos.x, m.pos.y, m.pos.z - 500, nil)
         --spawn_sync_object(id_bhvChuckya, E_MODEL_CHUCKYA, m.pos.x, m.pos.y, m.pos.z - 500, nil)
         --spawn_sync_object(id_bhvBlueCoinSliding, E_MODEL_BLUE_COIN, m.pos.x, m.pos.y + 30, m.pos.z - 300, nil)
         --set_water_level(0, m.pos.y + 12, true)
@@ -3021,9 +3105,7 @@ local function bhv_recovery_heart_loop(o)
     end
 end
 
-------------------------------------------------------
--- -------------- Commands ----------------------
-------------------------------------------------------
+--COMMANDS
 
 local function inputs_command(msg)
     local s = gPlayerSyncTable[0]
@@ -3119,6 +3201,7 @@ end)
 
 --REPLACED ACTIONS
 
+hook_mario_action(ACT_REWORK_AIR_HIT_WALL, { every_frame = act_air_hit_wall })
 hook_mario_action(ACT_GROUND_POUND, { every_frame = act_ground_pound }, INT_GROUND_POUND)
 hook_mario_action(ACT_DIVE_SLIDE, { every_frame = act_dive_slide})
 hook_mario_action(ACT_WALL_KICK_AIR, { every_frame = act_wall_kick_air })
@@ -3133,11 +3216,11 @@ hook_mario_action(ACT_GRABBED, { every_frame = act_grabbed })
 
 hook_mario_action(ACT_FAKE_FREEFALL, { every_frame = act_fake_freefall })
 hook_mario_action(ACT_STAR_SPIN, { every_frame = act_star_spin }, INT_KICK)
+hook_mario_action(ACT_STAR_SPIN_END, { every_frame = act_star_spin_end })
 hook_mario_action(ACT_WALL_SLIDE, { every_frame = act_wall_slide, gravity = act_wall_slide_gravity })
-hook_mario_action(ACT_CUSTOM_AIR_HIT_WALL, { every_frame = act_air_hit_wall })
 hook_mario_action(ACT_ROLL, { every_frame = act_roll}, INT_TRIP)
 hook_mario_action(ACT_AIR_DASH, { every_frame = act_air_dash}, INT_SLIDE_KICK)
--- hook_mario_action(ACT_TWIRL_N_PLACE, { every_frame = act_twirl_n_place, gravity = act_twirl_n_place_gravity })
+hook_mario_action(ACT_FLYING_AIR_DASH, { every_frame = act_flying_air_dash})
 hook_mario_action(ACT_WHIRLWIND_GROUND, { every_frame = act_whirlwind_ground })
 hook_mario_action(ACT_WHIRLWIND_AIR, { every_frame = act_whirlwind_air, gravity = act_whirlwind_gravity})
 hook_mario_action(ACT_DRILL_DOWN, { every_frame = act_drill_down}, INT_GROUND_POUND)
