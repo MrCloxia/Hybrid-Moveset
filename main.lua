@@ -718,7 +718,7 @@ local function act_air_dash(m)--[6] AIR DASH
         return set_mario_action(m, ACT_SLIDE_KICK_SLIDE, 0)
     end
 
-    if (m.input & INPUT_B_PRESSED) ~= 0 and wingCap then
+    if (m.controller.buttonDown & B_BUTTON) ~= 0 and wingCap then
         return set_mario_action(m, ACT_FLYING_AIR_DASH, 0)
     end
 
@@ -2790,7 +2790,7 @@ local function mario_update(m)
 
     --ACTIONS TRANSITION TO GROUND POUND
     if ALLOWPOUND[m.action] and (m.input & INPUT_Z_PRESSED) ~= 0 then
-        set_mario_action(m, ACT_GROUND_POUND, (ACT_FLYING_AIR_DASH and 1 or 0))
+        set_mario_action(m, ACT_GROUND_POUND, (m.action == ACT_FLYING_AIR_DASH and 1 or 0))
     end
 
     --GROUND POUND JUMP
@@ -2833,8 +2833,8 @@ local function mario_update(m)
         end
     end
 
-    --SUNSHINE SPIN / TWIRL N PLACE / WHIRLWIND
-    if m.quicksandDepth < 30.0 and s.allowWhirl then
+    --PERFORMING AN WHIRLWIND / TWIRL N SPIN / SUNSHINE SPIN
+    if m.action ~= ACT_TWIRLING and m.quicksandDepth < 30.0 and s.allowWhirl then
         local spin = (m.intendedYaw - m.twirlYaw) / 0x80
 
         if spin < -0x80 then spin = -0x80 end
@@ -2847,13 +2847,13 @@ local function mario_update(m)
         if (e.twirlSpeed > 0x1000) then e.twirlSpeed = 0x1000 end
         if (e.twirlSpeed < -0x1000) then e.twirlSpeed = -0x1000 end
 
-        if math.abs(e.twirlSpeed) >= 0x800 and math.sqrt(m.controller.stickX * m.controller.stickX + m.controller.stickY * m.controller.stickY) > 20 then
+        if math.abs(e.twirlSpeed) >= 0x800 and math.sqrt(m.controller.stickX^2 + m.controller.stickY^2) > 20 then
             e.twirlTimer = e.twirlTimer + math.abs(e.twirlSpeed) / 0x800
             if SHINESPINACTIONS[m.action] and e.twirlTimer > 5 then
                 set_mario_action(m, ((m.action & ACT_GROUP_AIRBORNE) ~= 0) and ACT_WHIRLWIND_AIR or ACT_WHIRLWIND_GROUND, 0)
             end
         else
-            e.twirlTimer = math.max(0,e.twirlTimer - 1)
+            e.twirlTimer = math.max(0, e.twirlTimer - 1)
         end
     end
 
