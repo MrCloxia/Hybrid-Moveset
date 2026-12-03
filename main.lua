@@ -923,14 +923,12 @@ local function act_water_spin(m)--GALAXY SWIM / STAR SWIM / SPIN SWIM
     m.marioBodyState.handState = MARIO_HAND_OPEN
 
     if m.actionTimer == 0 then
-        e.spinSpeed = 1
         m.marioBodyState.allowPartRotation = 1
         play_sound_with_freq_scale(SOUND_ACTION_SWIM_FAST, m.marioObj.header.gfx.cameraToObject, random_float(1.42, 2)) 
         mario_set_forward_vel(m, math.max(math.min(m.forwardVel + 30, 88), 40))
-        set_mario_animation(m, CHAR_ANIM_SLOW_LAND_FROM_DIVE)
-        set_anim_to_frame(m, 9)
-    elseif (m.actionTimer == 4) or (m.actionTimer == 14) then--animation nonsense
-        set_mario_animation(m, (m.actionTimer == 14 and CHAR_ANIM_WING_CAP_FLY or CHAR_ANIM_FLY_FROM_CANNON)) 
+        set_mario_animation(m, CHAR_ANIM_BREAKDANCE)
+        set_anim_to_frame(m, 0)
+        smlua_anim_util_set_animation(m.marioObj, "star_swim")
     end
 
     play_sound_with_freq_scale(SOUND_ENV_WATER, m.marioObj.header.gfx.cameraToObject, 1.35)
@@ -957,7 +955,6 @@ local function act_water_spin(m)--GALAXY SWIM / STAR SWIM / SPIN SWIM
         e.spinBufferTimer = 5
     end
 
-    e.spinSpeed = e.spinSpeed * 0.78
     set_mario_particle_flags(m, (m.actionTimer <= 13 and PARTICLE_SPARKLES or 0) | (m.actionTimer <= 10 and PARTICLE_PLUNGE_BUBBLE or 0) | (m.actionTimer <= 15 and PARTICLE_DUST or 0), 0)
     
     if m.actionTimer > 20 then
@@ -1101,8 +1098,6 @@ local function act_water_spin(m)--GALAXY SWIM / STAR SWIM / SPIN SWIM
             return
         end
 
-    m.marioObj.header.gfx.angle.z = limit_angle(m.faceAngle.z + (65535 * e.spinSpeed))
-    m.marioObj.header.gfx.pos.y = m.marioObj.header.gfx.pos.y + 65
     m.marioBodyState.torsoAngle.x = math.max(-0x0852, math.min(-m.faceAngle.x, 0x0880))
     m.marioBodyState.torsoAngle.z = math.max(-0x0958, math.min(m.faceAngle.z, 0x0958))
     
@@ -1252,16 +1247,6 @@ local function act_water_pound_jump(m)--WATER POUND JUMP
         set_mario_animation(m, CHAR_ANIM_FORWARD_SPINNING)
     end
 
-    local poSpe = math.min(m.actionTimer / 25, 1)
-    m.vel.y = 100 * math.sin(math.pi * (0.5 + poSpe * 0.5) or poSpe)
-    set_mario_particle_flags(m, (m.actionTimer <= 20 and PARTICLE_DUST or 0) | (m.actionTimer <= 13 and PARTICLE_PLUNGE_BUBBLE or 0), 0)
-
-    if (m.input & INPUT_NONZERO_ANALOG) ~= 0 then
-        mario_set_forward_vel(m, 15)
-    else
-        m.forwardVel = math.max(m.forwardVel - 1, 0)
-    end
-
     if (m.pos.y + 1.5 >= m.waterLevel - 80) then--on water surface
         m.vel.y = 64
         play_sound_with_freq_scale(SOUND_OBJ_DIVING_INTO_WATER, m.marioObj.header.gfx.cameraToObject, 1.38)
@@ -1269,13 +1254,31 @@ local function act_water_pound_jump(m)--WATER POUND JUMP
         set_mario_action(m, ACT_SPECIAL_TRIPLE_JUMP, 0)
         return
     elseif m.actionTimer >= 30 or movement == WATER_STEP_HIT_CEILING then
-        if movement ~= WATER_STEP_HIT_CEILING then
-            m.faceAngle.x = 0x4000
-        else
+        if movement == WATER_STEP_HIT_CEILING and m.vel.y > 30 then
+            m.faceAngle.x = 0
+            m.vel.y = 0
+            m.actionTimer = 30
             play_sound(SOUND_ACTION_BONK, m.marioObj.header.gfx.cameraToObject)
         end
-        set_mario_action(m, ACT_WATER_IDLE, 0)
+        set_mario_animation(m, CHAR_ANIM_BREAKDANCE) -- Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
+        smlua_anim_util_set_animation(m.marioObj, "water_jump_end")
+        
+        if m.marioObj.header.gfx.animInfo.animFrame == 20 then
+            set_mario_action(m, ACT_WATER_IDLE, 0)
+        end
         return
+    else
+        local poSpe = math.min(m.actionTimer / 25, 1)
+        m.vel.y = 100 * math.sin(math.pi * (0.5 + poSpe * 0.5) or poSpe)
+        set_mario_particle_flags(m, (m.actionTimer <= 20 and PARTICLE_DUST or 0) | (m.actionTimer <= 13 and PARTICLE_PLUNGE_BUBBLE or 0), 0)
+
+        if (m.input & INPUT_NONZERO_ANALOG) ~= 0 then
+            mario_set_forward_vel(m, 15)
+        else
+            m.forwardVel = math.max(m.forwardVel - 1, 0)
+        end
+
+        m.faceAngle.x = 0x4000
     end
 
     play_sound_with_freq_scale(SOUND_ENV_WATER, m.marioObj.header.gfx.cameraToObject, 2.5)
