@@ -812,7 +812,8 @@ local function act_whirlwind_ground(m)--[7] (1) WHIRLWIND / TWIRL N SPIN / SUNSH
     if m.actionTimer == 0 then
         e.spinAngle = 0
         e.spinSpeed = 10
-        set_mario_animation(m, CHAR_ANIM_TWIRL)
+        set_mario_animation(m, CHAR_ANIM_BREAKDANCE)--Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
+        smlua_anim_util_set_animation(m.marioObj, "whirlwind_ground")
     end
 
     if (m.actionTimer % 2 == 0) then set_mario_particle_flags(m, PARTICLE_DUST | PARTICLE_BREATH, 0) end
@@ -879,7 +880,8 @@ local function act_whirlwind_air(m)--[7] (2) WHIRLWIND / TWIRL N SPIN / SUNSHINE
     if m.actionTimer == 0 then
         e.spinAngle = 0
         e.spinSpeed = 10
-        set_mario_animation(m, CHAR_ANIM_TWIRL)
+        set_mario_animation(m, CHAR_ANIM_BREAKDANCE)--Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
+        smlua_anim_util_set_animation(m.marioObj, "whirlwind_air")
     end
 
     if m.actionArg == 0 then
@@ -1376,10 +1378,6 @@ local function act_drill_down(m)--DRILLING DOWN
     local e = gMarioStateExtras[m.playerIndex]
     m.peakHeight = m.pos.y--No scream
 
-    if m.actionTimer == 0 then
-        set_mario_animation(m, CHAR_ANIM_TWIRL)
-    end
-
     m.forwardVel = math.min(m.forwardVel, 20)
     m.vel.y = math.max(m.vel.y - 8, -200)
     m.marioBodyState.handState = MARIO_HAND_OPEN
@@ -1398,6 +1396,8 @@ local function act_drill_down(m)--DRILLING DOWN
         e.fromGround = false
         play_sound_with_freq_scale(SOUND_ACTION_FLYING_FAST, m.marioObj.header.gfx.cameraToObject, 1.5)
         --play_character_sound(m, CHAR_SOUND_GROUND_POUND_WAH);
+        set_mario_animation(m, CHAR_ANIM_BREAKDANCE)--Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
+        smlua_anim_util_set_animation(m.marioObj, "drill_down")
     end
 
     if stepResult == AIR_STEP_LANDED then
@@ -1499,10 +1499,12 @@ local function act_water_ground_pound(m)--WATER GROUND POUND
 
     if (m.actionTimer == 11 and not e.GPtWP) or (m.actionTimer == 0 and e.GPtWP) then
         e.spinSpeed = 1
-        set_mario_animation(m, (e.driWater and CHAR_ANIM_TWIRL or CHAR_ANIM_GROUND_POUND))
-        if not e.GPtWP then
-            play_mario_sound(m, 0, CHAR_SOUND_GROUND_POUND_WAH)
-        end
+        if e.driWater then
+            set_mario_animation(m, CHAR_ANIM_BREAKDANCE) -- Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
+            smlua_anim_util_set_animation(m.marioObj, "drill_down")
+        else set_mario_animation(m, CHAR_ANIM_GROUND_POUND) end
+
+        if not e.GPtWP then play_mario_sound(m, 0, CHAR_SOUND_GROUND_POUND_WAH) end
         play_sound_with_freq_scale(SOUND_GENERAL_MOVING_WATER, m.marioObj.header.gfx.cameraToObject, 2)
     end
     
@@ -1553,13 +1555,13 @@ local function act_water_ground_pound_land(m)--WATER GROUND POUND LAND
     local waterResult = perform_water_step(m)
 
     if m.actionTimer == 0 and waterResult == WATER_STEP_HIT_FLOOR then
-        e.GPtWP = false
-        e.driWater = false
-        e.spinSpeed = 1
         play_sound(SOUND_ACTION_TERRAIN_HEAVY_LANDING, m.marioObj.header.gfx.cameraToObject)
         set_mario_particle_flags(m, PARTICLE_HORIZONTAL_STAR | PARTICLE_MIST_CIRCLE, 0)
         set_anim_to_frame(m, 0)
-        smlua_anim_util_set_animation(m.marioObj, "water_pound_land")
+        smlua_anim_util_set_animation(m.marioObj, e.driWater and "drill_down_to_pound" or "water_pound_land")
+        e.GPtWP = false
+        e.driWater = false
+        e.spinSpeed = 1
     end
 
     if m.actionTimer <= 10 and (m.input & INPUT_A_PRESSED) ~= 0 then--WATER POUND JUMP
