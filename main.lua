@@ -237,6 +237,7 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.twirlSpeed = 0
     e.twirlWalls = 2
     e.twirlSFX = 0
+    e.twirlYaw = 0
     e.fromWall = false
 
     e.angleVel = 0
@@ -2834,22 +2835,22 @@ local function mario_update(m)
     end
 
     --PERFORMING AN WHIRLWIND / TWIRL N SPIN / SUNSHINE SPIN
-    if m.action ~= ACT_TWIRLING and m.quicksandDepth < 30.0 and s.allowWhirl then
-        local spin = (m.intendedYaw - m.twirlYaw) / 0x80
+    if m.quicksandDepth < 30.0 and s.allowWhirl then
+        local spin = (m.intendedYaw - e.twirlYaw) / 0x80
 
         if spin < -0x80 then spin = -0x80 end
         if spin > 0x80 then spin = 0x80 end
 
-        m.twirlYaw = m.intendedYaw
-        e.twirlSpeed = e.twirlSpeed + spin * 20
+        e.twirlYaw = m.intendedYaw
+        e.twirlSpeed = e.twirlSpeed + spin * s.whirlStrength
 
         e.twirlSpeed = e.twirlSpeed * 0.8
         if (e.twirlSpeed > 0x1000) then e.twirlSpeed = 0x1000 end
         if (e.twirlSpeed < -0x1000) then e.twirlSpeed = -0x1000 end
 
-        if math.abs(e.twirlSpeed) >= 0x800 and math.sqrt(m.controller.stickX^2 + m.controller.stickY^2) > 20 then
-            e.twirlTimer = e.twirlTimer + math.abs(e.twirlSpeed) / 0x800
-            if SHINESPINACTIONS[m.action] and e.twirlTimer > 5 then
+        if math.abs(e.twirlSpeed) >= 1000 and m.controller.stickMag > 20 then
+            e.twirlTimer = e.twirlTimer + math.sign(e.twirlTimer)
+            if SHINESPINACTIONS[m.action] and math.abs(e.twirlTimer) > 5 then
                 set_mario_action(m, ((m.action & ACT_GROUP_AIRBORNE) ~= 0) and ACT_WHIRLWIND_AIR or ACT_WHIRLWIND_GROUND, 0)
             end
         else
@@ -3087,6 +3088,8 @@ local function hud_render()
         djui_hud_render_texture_interpolated(airRings[oxygenIndex], prevPos.x+70 - airMeter.width/2*prevSize, prevPos.y-220 - airMeter.height/2*prevSize, prevSize,prevSize, airMeterpos.x+70 - airMeter.width/2*airSize, airMeterpos.y-220 - airMeter.height/2*airSize, airSize,airSize)
         -- djui_hud_render_rect(0,0,1920,1080)
     end
+
+    -- djui_hud_print_text(tostring(e.twirlSpeed), 200,300,1,1)
 end
 
 local function bhv_recovery_heart_loop(o)
