@@ -176,15 +176,16 @@ for i = 0, (MAX_PLAYERS - 1) do
     local e = gMarioStateExtras[i]
     s = gPlayerSyncTable[i]
 
-    s.usingHybird = true
-    s.allowfaDa = false
-    s.allowAiDa = true
-    s.swapWaterSet = false
-    s.dashPresses = 1
-    s.allowWhirl = true
-    s.whirlStrength = 13
-    s.allowOxygen = true
-    s.allowSTJ = false
+    s.usingHybird = mod_storage_load_bool("usingHybird", true)
+    s.allowfaDa = mod_storage_load_bool("allowfaDa", false)
+    s.allowOxygen = mod_storage_load_bool("allowOxygen", true)
+    s.allowFIndi = mod_storage_load_bool("allowFIndi", true)
+    s.allowSTJ = mod_storage_load_bool("allowSTJ", false)
+    s.swapWaterSet = mod_storage_load_bool("swapWaterSet", false)
+    s.allowAiDa = mod_storage_load_bool("allowAiDa", true)
+    s.dashPresses = mod_storage_load_number("dashPresses", 1)
+    s.allowWhirl = mod_storage_load_bool("allowWhirl", true)
+    s.whirlStrength = mod_storage_load_number("whirlStrength", 13)
 
     e.hObj = false
     e.curObj = nil
@@ -292,40 +293,52 @@ end
 
 local hybird_cmd = function(_, value)
     gPlayerSyncTable[0].usingHybird = value
+    mod_storage_save_bool("usingHybird", value)
 end
 
 local allowFall_cmd = function(_, value) 
     gPlayerSyncTable[0].allowfaDa = value
-end
-
-local swapWabind_cmd = function(_, value)
-    gPlayerSyncTable[0].swapWaterSet = value
-end
-
-local allowAirDash_cmd = function (ind, value)
-    gPlayerSyncTable[0].allowAiDa = value
-end
-
-local aida_Presses_cmd = function (ind, value)
-    gPlayerSyncTable[0].dashPresses = value
-end
-
-local allowWhirl_cmd = function (ind, value)
-    gPlayerSyncTable[0].allowWhirl = value
-end
-
-local whirl_Strength_cmd = function (ind, value)
-    gPlayerSyncTable[0].whirlStrength = value
+    mod_storage_save_bool("allowfaDa", value)
 end
 
 local allowOxygen_cmd = function (ind, value)
     gPlayerSyncTable[0].allowOxygen = value
+    mod_storage_save_bool("allowOxygen", value) 
+end
+
+local allowFIndi_cmd = function (ind, value)
+    gPlayerSyncTable[0].allowFIndi = value
+    mod_storage_save_bool("allowFIndi", value)
 end
 
 local allowSTJ_cmd = function(ind, value)
-    local m = gMarioStates[0]
-    m.specialTripleJump = value
     gPlayerSyncTable[0].allowSTJ = value
+    mod_storage_save_bool("allowSTJ", value)
+end
+
+local swapWabind_cmd = function(_, value)
+    gPlayerSyncTable[0].swapWaterSet = value
+    mod_storage_save_bool("swapWaterSet", value)
+end
+
+local allowAirDash_cmd = function (ind, value)
+    gPlayerSyncTable[0].allowAiDa = value
+    mod_storage_save_bool("allowAiDa", value)
+end
+
+local aida_Presses_cmd = function (ind, value)
+    gPlayerSyncTable[0].dashPresses = value
+    mod_storage_save_number("dashPresses", value)
+end
+
+local allowWhirl_cmd = function (ind, value)
+    gPlayerSyncTable[0].allowWhirl = value
+    mod_storage_save_bool("allowWhirl", value)
+end
+
+local whirl_Strength_cmd = function (ind, value)
+    gPlayerSyncTable[0].whirlStrength = value
+    mod_storage_save_number("whirlStrength", value)
 end
 
 local function random_float(min, max)
@@ -3052,10 +3065,11 @@ local function mario_update(m)
         set_mario_action(m, ACT_EMOTE_SIT, 0)
     end
 
+    m.specialTripleJump = s.allowSTJ
+
     --DEBUG FUNCTION [0D]
     if (m.controller.buttonPressed & Y_BUTTON) ~= 0 then
         --m.flags = m.flags | MARIO_WING_CAP
-        --m.specialTripleJump = true
         --m.health = 0x0800
         --e.oxygenAmount = 0x100
         --m.vel.y = 100
@@ -3233,14 +3247,15 @@ hook_mod_menu_text("\\#ffdd00\\==-[\\#de1212\\ General \\#3c99d6\\Settings \\#ff
 hook_mod_menu_checkbox("Enable Moveset:", gPlayerSyncTable[0].usingHybird, hybird_cmd)
 hook_mod_menu_checkbox("Enable Fall Damage:", gPlayerSyncTable[0].allowfaDa, allowFall_cmd)
 hook_mod_menu_checkbox("Enable Modern Oxygen System:", gPlayerSyncTable[0].allowOxygen, allowOxygen_cmd)
+hook_mod_menu_checkbox("Enable Floor Indicator:", gPlayerSyncTable[0].allowFIndi, allowFIndi_cmd)
 hook_mod_menu_checkbox("Enable Special Triple Jump:", gPlayerSyncTable[0].allowSTJ, allowSTJ_cmd)
 hook_mod_menu_checkbox("Swap Water Punch & Spin:", gPlayerSyncTable[0].swapWaterSet, swapWabind_cmd)
 hook_mod_menu_text("\\#ffdd00\\==-[\\#9cf5ff\\ Air Dash \\#ffa600\\]-==")
 hook_mod_menu_checkbox("Enable Air Dash:", gPlayerSyncTable[0].allowAiDa, allowAirDash_cmd)
-hook_mod_menu_slider("Presses to activate:", 1, 1, 3, aida_Presses_cmd)
+hook_mod_menu_slider("Presses to activate:", mod_storage_load_number("dashPresses", 1), 1, 3, aida_Presses_cmd)
 hook_mod_menu_text("\\#ffdd00\\==-[\\#ffd69c\\ Whirlwind \\#ffa600\\]-==")
 hook_mod_menu_checkbox("Enable Whirlwind:", gPlayerSyncTable[0].allowWhirl, allowWhirl_cmd)
-hook_mod_menu_slider("Analog strength to activate:", 13, 10, 20, whirl_Strength_cmd)
+hook_mod_menu_slider("Analog strength to activate:", mod_storage_load_number("whirlStrength", 13), 10, 20, whirl_Strength_cmd)
 hook_chat_command("inputs", "- Moveset Info", inputs_command)
 
 hook_event(HOOK_BEFORE_MARIO_UPDATE, before_mario_update)
