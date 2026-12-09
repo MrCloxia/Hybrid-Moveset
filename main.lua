@@ -375,6 +375,35 @@ function no_fall_damage(m)
     m.peakHeight = m.pos.y
 end
 
+local function update_mario_control_speed(m, ms, rs, tu)
+    if (m.input & INPUT_NONZERO_ANALOG) ~= 0 then
+        local intDYaw = m.intendedYaw - m.faceAngle.y;
+        local intMag = m.intendedMag / 32
+
+        m.forwardVel = m.forwardVel + coss(intDYaw) * intMag
+        if tu then
+            m.faceAngle.y = m.faceAngle.y + sins(intDYaw) * intMag * 1024
+        end
+
+        if m.forwardVel < 0 then
+            m.faceAngle.y = m.faceAngle.y + 0x8000;
+            m.forwardVel = m.forwardVel * -1.0
+        end
+
+        if m.forwardVel > ms then
+            m.forwardVel = m.forwardVel - rs
+        end
+    end
+
+    local angSped_X = m.forwardVel * sins(m.faceAngle.y);
+    local angSped_Z = m.forwardVel * coss(m.faceAngle.y);
+
+    m.vel.x = angSped_X
+    m.slideVelX = angSped_X
+    m.vel.z = angSped_Z
+    m.slideVelZ = angSped_Z
+end
+
 local function act_fake_freefall(m)--[0] FAKE FREEFALL
     common_air_action_step(m, ACT_FREEFALL, CHAR_ANIM_GENERAL_FALL, AIR_STEP_CHECK_LEDGE_GRAB | AIR_STEP_CHECK_HANG)
 end
@@ -573,11 +602,8 @@ function starSpin_states(m)
     local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB | AIR_STEP_CHECK_HANG)
     local s = gPlayerSyncTable[m.playerIndex]
     local e = gMarioStateExtras[m.playerIndex]
-    local yawDiff = (m.intendedYaw - m.faceAngle.y + 0x8000) % 0x10000 - 0x8000
 
-    if m.intendedMag > 0 then
-        mario_set_forward_vel(m, math.max(math.min(m.forwardVel + (math.abs(yawDiff) > 0x4000 and -2 or 0.5), 80), -20))
-    end
+    update_mario_control_speed(m, 40, 2, false)
 
     if stepResult == AIR_STEP_HIT_LAVA_WALL then
         lava_boost_on_wall(m)
@@ -837,8 +863,10 @@ local function isAnalogSpin(m)
 end
 
 local function act_whirlwind_gravity(m)
+    local wingCap = (m.flags & MARIO_WING_CAP) ~= 0
+    local holdA = (m.controller.buttonDown & A_BUTTON) ~= 0
     m.vel.y = m.vel.y - (m.vel.y > 0 and 4 or 1)
-    m.vel.y = math.max(m.vel.y, (m.actionTimer >= 80 and -45 or -23))
+    m.vel.y = math.max(m.vel.y, (m.actionTimer >= 80 and -45 or -23) + (wingCap and holdA and 9 or 0))
 end
 
 local function act_whirlwind_ground(m)--[7] (1) WHIRLWIND / TWIRL N SPIN / SUNSHINE SPIN on ground
@@ -862,9 +890,8 @@ local function act_whirlwind_ground(m)--[7] (1) WHIRLWIND / TWIRL N SPIN / SUNSH
         set_mario_animation(m, CHAR_ANIM_BREAKDANCE) 
         smlua_anim_util_set_animation(m.marioObj, "whirlwind_ground")
     end
-    m.forwardVel = math.max(8, m.forwardVel - 0.6)
     m.marioBodyState.handState = MARIO_HAND_OPEN
-    update_lava_boost_or_twirling(m)
+    update_mario_control_speed(m, 8, 0.6, true)
 
     if stepResult == GROUND_STEP_NONE then
         if (m.floor.type == SURFACE_INSTANT_QUICKSAND) or (m.floor.type == SURFACE_INSTANT_MOVING_QUICKSAND) then
@@ -922,8 +949,8 @@ local function act_whirlwind_air(m)--[7] (2) WHIRLWIND / TWIRL N SPIN / SUNSHINE
     local onSlope = (m.input & INPUT_ABOVE_SLIDE) ~= 0
     local isSpin = isAnalogSpin(m)
     local isMove = (m.input & INPUT_NONZERO_ANALOG) ~= 0
+    local wingCap = (m.flags & MARIO_WING_CAP) ~= 0
     local metalCap = (m.flags & MARIO_METAL_CAP) ~= 0
-    local yawDiff = ((m.intendedYaw - m.faceAngle.y + 0x8000) & 0xFFFF) - 0x8000
     m.peakHeight = m.pos.y--No scream
 
     if m.actionTimer == 0 then
@@ -936,6 +963,7 @@ local function act_whirlwind_air(m)--[7] (2) WHIRLWIND / TWIRL N SPIN / SUNSHINE
         end
     end
 
+    update_mario_control_speed(m, 32, 1.1, true)
     set_mario_animation(m, CHAR_ANIM_BREAKDANCE)
     smlua_anim_util_set_animation(m.marioObj, "whirlwind_air")
     m.marioBodyState.handState = MARIO_HAND_OPEN
@@ -944,14 +972,6 @@ local function act_whirlwind_air(m)--[7] (2) WHIRLWIND / TWIRL N SPIN / SUNSHINE
     if (m.actionTimer == 3 or m.actionTimer == 6 or m.actionTimer == 9 or (m.actionArg == 0 and m.actionTimer == 11)) then
         play_sound_with_freq_scale(SOUND_ACTION_TWIRL, m.marioObj.header.gfx.cameraToObject, (m.actionTimer == 3 and 0.8 or m.actionTimer == 6 and 1 or m.actionTimer == 9 and 1.8 or m.actionArg == 0 and m.actionTimer == 11 and 2.5))
     end
-    
-    if isMove then
-        mario_set_forward_vel(m, (math.max(math.min(m.forwardVel + (math.abs(yawDiff) > 0x4000 and -2 or (e.twirlWalls <= 0 and m.wall ~= nil and -20 or 1)), 80), -20)))
-    end
-    if m.forwardVel >= 32 then
-        m.forwardVel = m.forwardVel - 1.1
-    end
-    m.faceAngle.y = m.faceAngle.y + math.max(-0x800, math.min(yawDiff / 3, 0x800))
 
     if e.twirlSFX >= (m.vel.y < -23 and 1 or 0.65) then
         e.twirlSFX = (m.vel.y < -23 and 0.5 or 0)
@@ -964,6 +984,10 @@ local function act_whirlwind_air(m)--[7] (2) WHIRLWIND / TWIRL N SPIN / SUNSHINE
 
     if (isSpin and m.actionTimer >= 2) or m.actionTimer == 0 then
         e.twirlCon = (m.actionTimer == 0 and 5 or 20)
+    end
+
+    if wingCap then
+        m.marioBodyState.wingFlutter = (m.controller.buttonDown & A_BUTTON) ~= 0
     end
 
     if stepResult == AIR_STEP_HIT_LAVA_WALL then
@@ -980,6 +1004,7 @@ local function act_whirlwind_air(m)--[7] (2) WHIRLWIND / TWIRL N SPIN / SUNSHINE
             e.fromWall = true
             return set_mario_action(m, ACT_AIR_HIT_WALL, 0)
         else
+            mario_bonk_reflection(m, true)
             play_sound(SOUND_ACTION_BONK, m.marioObj.header.gfx.cameraToObject)
         end
     end
