@@ -3049,21 +3049,27 @@ local function mario_on_set_action(m)
         e.fromGPJ = false
     end
 
-    if m.action == ACT_WALL_SLIDE then
-        m.vel.y = 0
-    elseif m.prevAction ~= ACT_GROUND_POUND and m.prevAction ~= ACT_FREEFALL and m.action ~= ACT_GROUND_POUND and m.action ~= ACT_FREEFALL then
+    if m.prevAction ~= ACT_GROUND_POUND and m.prevAction ~= ACT_FREEFALL and m.action ~= ACT_GROUND_POUND and m.action ~= ACT_FREEFALL then
         e.didGPCancel = false
-    elseif m.action == ACT_GROUND_POUND and m.prevAction == ACT_SIDE_FLIP then
-        m.marioObj.header.gfx.angle.y = limit_angle(m.marioObj.header.gfx.angle.y - 0x8000)
-    elseif (m.prevAction == ACT_GROUND_POUND or m.prevAction == ACT_DRILL_DOWN or m.prevAction == ACT_SPECIAL_GROUND_POUND) and (m.action & ACT_FLAG_SWIMMING) ~= 0 then
+    end
+    
+    if (m.prevAction == ACT_GROUND_POUND or m.prevAction == ACT_DRILL_DOWN or m.prevAction == ACT_SPECIAL_GROUND_POUND) and (m.action & ACT_FLAG_SWIMMING) ~= 0 then
         e.GPtWP = true
         if m.prevAction == ACT_DRILL_DOWN then
             e.driWater = true
         end
         set_mario_action(m, ACT_WATER_GROUND_POUND, 0)
-    elseif (m.prevAction == ACT_DIVE or m.prevAction == ACT_DOLPHIN_DIVE) and (m.action & ACT_FLAG_SWIMMING) ~= 0 and (m.controller.buttonDown & B_BUTTON) ~= 0 then
+    end
+
+    if (m.prevAction == ACT_DIVE or m.prevAction == ACT_DOLPHIN_DIVE) and (m.action & ACT_FLAG_SWIMMING) ~= 0 and (m.controller.buttonDown & B_BUTTON) ~= 0 then
         e.ADtWD = true
         set_mario_action(m, ACT_WATER_DIVE, 0)
+    end
+
+    if m.action == ACT_WALL_SLIDE then
+        m.vel.y = 0
+    elseif m.action == ACT_GROUND_POUND and m.prevAction == ACT_SIDE_FLIP then
+        m.marioObj.header.gfx.angle.y = limit_angle(m.marioObj.header.gfx.angle.y - 0x8000)
     elseif m.action == ACT_WATER_JUMP or m.action == ACT_HOLD_WATER_JUMP then
         set_mario_particle_flags(m, PARTICLE_SHALLOW_WATER_SPLASH, 0)
     elseif m.action == ACT_WATER_IDLE then
