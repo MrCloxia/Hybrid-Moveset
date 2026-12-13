@@ -1181,14 +1181,17 @@ function roll_states(m)
         animWard = 0
     end
 
-    if m.actionTimer > 4 or m.action == ACT_ROLL then
+    if m.actionTimer > 10 or m.action == ACT_ROLL then
         set_mario_animation(m, (animWard == 1 and CHAR_ANIM_BACKWARD_SPINNING or CHAR_ANIM_FORWARD_SPINNING))
+        smlua_anim_util_set_animation(m.marioObj, (animWard == 1 and "roll_backward" or "roll_forward"))
     end
 
     if m.marioObj.header.gfx.animInfo.animID == CHAR_ANIM_FORWARD_SPINNING or m.marioObj.header.gfx.animInfo.animID == CHAR_ANIM_BACKWARD_SPINNING then
         set_mario_anim_with_accel(m, (animWard == 1 and CHAR_ANIM_BACKWARD_SPINNING or CHAR_ANIM_FORWARD_SPINNING), math.max(0x8550, math.min(m.forwardVel * 0x757, 0x10000)))
+        smlua_anim_util_set_animation(m.marioObj, (animWard == 1 and "roll_backward" or "roll_forward"))
     elseif m.marioObj.header.gfx.animInfo.animID == CHAR_ANIM_DIVE then
         set_mario_anim_with_accel(m, CHAR_ANIM_DIVE, 0.35)
+        smlua_anim_util_set_animation(m.marioObj, "roll_start")
         m.marioBodyState.handState = MARIO_HAND_OPEN
     end
 
@@ -1274,6 +1277,8 @@ local function act_roll_air(m)--[8] (1) ODYSSEY ROLL AIR
         m.actionArg = 0
     elseif m.actionTimer > 40 or (m.input & INPUT_Z_DOWN) == 0 then
         set_mario_action(m, ACT_FREEFALL, 1)
+        set_mario_animation(m, MARIO_ANIM_FALL_FROM_SLIDE)
+        smlua_anim_util_set_animation(m.marioObj, "roll_fall")
     end
     
     local stepResult = perform_air_step(m, 0)
