@@ -100,7 +100,6 @@ local SHINESPINACTIONS = {
     [ACT_LONG_JUMP] = true,
     [ACT_WALL_KICK_AIR] = true,
     [ACT_SIDE_FLIP] = true,
-    [ACT_AIR_DASH] = true,
     [ACT_TOP_OF_POLE_JUMP] = true,
     [ACT_STAR_SPIN_END] = true
 }
@@ -209,8 +208,9 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.fakeWroteAction = 0
     e.fakeSaved = false
 
-    e.savedWallSlideHeight = 0
-    e.savedWallSlide = false
+    e.stored_wall_speed = 0
+    e.stored_velocity = 0
+    e.lastTerrain = nil
 
     e.fromSTJ = false
     e.touchGround = 0
@@ -218,8 +218,6 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.SRollJump = 0
     e.fromWater = false
     e.poundTimer = 0
-
-    e.animFrame = 0
     
     e.starTimer = 0
     e.spinSpeed = 0
@@ -526,6 +524,8 @@ local function act_air_hit_wall(m)--[1] AIR HIT WALL (REWORK_AIR_HIT_WALL)
         return
     end
 
+    set_mario_particle_flags(m, (m.actionTimer == 0 and PARTICLE_TRIANGLE or 0), 0)
+
     if m.actionTimer <= 1 and (m.input & INPUT_A_PRESSED) ~= 0 then
         m.vel.y = 52.0
         m.faceAngle.y = limit_angle(m.faceAngle.y + 0x8000)
@@ -547,22 +547,32 @@ local function act_air_hit_wall(m)--[1] AIR HIT WALL (REWORK_AIR_HIT_WALL)
 end
 
 local function act_wall_slide_gravity(m)
-    m.vel.y = m.vel.y - 2
-    if m.vel.y < -30 then
-        m.vel.y = -30
+    local e = gMarioStateExtras[m.playerIndex]
+    
+    m.vel.y = e.stored_velocity > 0 and m.actionTimer < math.max(1, math.min(8, 8 - (e.stored_velocity / 10))) and e.stored_velocity or (m.vel.y - (m.vel.y <= -30 and 0.5 or 2))
+    if m.vel.y < -64 then
+        m.vel.y = -64
     end
 end
 
 local function act_wall_slide(m)--[2] WALL SLIDE
     local e = gMarioStateExtras[m.playerIndex]
     local stepResult = perform_air_step(m, 0)
-    e.savedWallSlideHeight = m.pos.y
-    e.savedWallSlide = true
+    local bodyTilt = math.sin(m.actionTimer * 0.127) * 0x500
 
     if m.actionTimer == 0 then
-        e.animFrame = 0
         e.stored_wall_speed = (e.fromSTJ and 70 or m.forwardVel)
+        m.marioBodyState.allowPartRotation = 1
     end
+
+    if not e.fromSTJ then
+        m.marioBodyState.handState = MARIO_HAND_OPEN
+        m.marioBodyState.torsoAngle.x = bodyTilt
+        m.marioBodyState.headAngle.x = -bodyTilt
+    end
+    play_sound_with_freq_scale(SOUND_MOVING_TERRAIN_SLIDE + e.lastTerrain, m.marioObj.header.gfx.cameraToObject, math.max(0.93, math.min(math.abs(m.vel.y) / 25, 7.5)))
+    set_mario_particle_flags(m, PARTICLE_DUST, 0)
+    set_mario_animation(m, (e.fromSTJ and CHAR_ANIM_SLIDE_KICK or CHAR_ANIM_START_WALLKICK)) 
 
     if (not m.wall or e.fromSTJ) and m.actionTimer > (e.fromSTJ and 10 or 2) then
         if e.fromSTJ then
@@ -590,11 +600,8 @@ local function act_wall_slide(m)--[2] WALL SLIDE
     end
 
     e.stored_wall_speed = math.max(-1, e.stored_wall_speed - 5)
-    set_mario_particle_flags(m, PARTICLE_DUST, 0)
     mario_set_forward_vel(m, -1)
 
-    play_sound(SOUND_MOVING_TERRAIN_SLIDE, m.marioObj.header.gfx.cameraToObject)
-    set_mario_animation(m, (e.fromSTJ and CHAR_ANIM_SLIDE_KICK or CHAR_ANIM_START_WALLKICK))
     if e.fromSTJ then
         m.marioObj.header.gfx.angle.y = limit_angle(m.faceAngle.y + 0x8000)
     end
@@ -1010,7 +1017,10 @@ local function act_whirlwind_ground(m)--[7] (1) WHIRLWIND / TWIRL N SPIN / SUNSH
         smlua_anim_util_set_animation(m.marioObj, "whirlwind_ground")
     end
     m.marioBodyState.handState = MARIO_HAND_OPEN
+    m.marioBodyState.eyeState = (m.marioObj.header.gfx.animInfo.animID ~= CHAR_ANIM_TWIRL_LAND and MARIO_EYES_LOOK_UP or MARIO_EYES_BLINK)
     update_mario_control_speed(m, 8, 0.6, true, nil, nil, 0, 0)
+    play_sound(SOUND_MOVING_TERRAIN_SLIDE + m.terrainSoundAddend, m.marioObj.header.gfx.cameraToObject)
+    adjust_sound_for_speed(m)
     if m.marioObj.header.gfx.animInfo.animID ~= CHAR_ANIM_TWIRL_LAND and (m.actionTimer % 6 == 0) then
         queue_rumble_data_mario(m, 0.5, 8)
     end
@@ -1303,6 +1313,7 @@ function act_roll(m)--[8] (2) ODYSSEY ROLL
     local isMove = (m.input & INPUT_NONZERO_ANALOG) ~= 0
 
     roll_states(m)
+    queue_rumble_data_mario(m, 5, 80)
 
     if (m.input & INPUT_UNKNOWN_10) ~= 0 then
         return drop_and_set_mario_action(m, ACT_SHOCKWAVE_BOUNCE, 0)
@@ -1358,6 +1369,7 @@ local function act_drill_down(m)--[9] (1) DRILLING DOWN
     m.forwardVel = math.min(m.forwardVel, 20)
     m.vel.y = math.max(m.vel.y - 8, -200)
     m.marioBodyState.handState = MARIO_HAND_OPEN
+    m.marioBodyState.eyeState = MARIO_EYES_LOOK_DOWN
     set_mario_particle_flags(m, PARTICLE_BREATH | PARTICLE_DUST, 0)
 
     local stepResult = perform_air_step(m, 0)
@@ -3029,10 +3041,6 @@ local function mario_on_set_action(m)
         return 
     end
 
-    if (m.action & ACT_FLAG_MOVING) ~= 0 then
-        e.savedWallSlide = false
-    end
-
     --CHEESE PREVENTION
     if onSlope ~= 0 then
         e.spinCooldown = 10
@@ -3122,6 +3130,14 @@ local function mario_update(m)
     e.SRollTimer = math.max(0, e.SRollTimer - 1)
     e.voiceCooldown = math.max(0, e.voiceCooldown - 1)
     e.twirlCon = math.max(0, e.twirlCon - 1)
+
+    if m.wall == nil then
+        e.stored_velocity = m.vel.y
+    end
+
+    if (m.floorHeight == m.pos.y) and (m.pos.y > m.waterLevel) then
+        e.lastTerrain = m.terrainSoundAddend
+    end
 
     --LANDING FROM AN WALL KICK OR STAR SPIN
     if (m.prevAction == ACT_WALL_KICK_AIR or m.prevAction == ACT_STAR_SPIN or m.prevAction == ACT_STAR_SPIN_END) and m.action == ACT_DOUBLE_JUMP_LAND_STOP then
