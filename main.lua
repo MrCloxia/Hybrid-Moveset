@@ -43,7 +43,7 @@ ACT_HOLD_TRIPLE_JUMP = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR |
 
 ACT_EMOTE_SIT = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_IDLE)
 
---gLevelValues.entryLevel = LEVEL_SL--LEVEL START DEBUG [0D]
+--gLevelValues.entryLevel = LEVEL_PSS--LEVEL START DEBUG [0D]
 
 local MAX_OXYGEN = 0x900
 local starTimer = 14
@@ -137,7 +137,8 @@ local ALLOWPOUND = {
     [ACT_STAR_SPIN] = true,
     [ACT_STAR_SPIN_END] = true,
     [ACT_AIR_DASH] = true,
-    [ACT_FLYING_AIR_DASH] = true
+    [ACT_FLYING_AIR_DASH] = true,
+    [ACT_SLIDE_KICK] = true
 }
 
 local HOLDACTIONS = {
@@ -249,6 +250,9 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.fromWall = false
 
     e.voiceCooldown = 0
+
+    e.slideBounce = false
+    e.slBoCooldown = 0
 
     e.angleVel = 0
     e.swimSpinAngle = 0
@@ -1252,6 +1256,10 @@ function act_crouch_slide(m)--[8D] CROUCH SLIDE
         end
     end
 
+    if m.controller.buttonPressed & X_BUTTON ~= 0 and (m.forwardVel >= 10) and s.usingHybird then
+        return set_mario_action(m, ACT_SLIDE_KICK, 0)
+    end
+
     if (m.input & INPUT_B_PRESSED) ~= 0 then
         if (m.forwardVel >= 10) then
             return set_mario_action(m, (s.usingHybird and ACT_ROLL_AIR or ACT_SLIDE_KICK), 0)
@@ -1451,6 +1459,106 @@ local function act_drill_down_land(m)--[9] (2) DRILLING DOWN LAND
     end
 
     landing_step(m, CHAR_ANIM_TWIRL_LAND, ACT_IDLE)
+end
+
+local function slide_bounce(m)
+    local e = gMarioStateExtras[m.playerIndex]
+
+    if e.voiceCooldown <= 0 then
+        m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
+        play_character_sound_offset(m, CHAR_SOUND_YAH_WAH_HOO, math.random(0, 2) << 16)
+        e.voiceCooldown = 25
+    end
+
+    set_mario_particle_flags(m, PARTICLE_MIST_CIRCLE, 0)
+    play_sound_with_freq_scale(SOUND_GENERAL_BOING1, m.marioObj.header.gfx.cameraToObject, random_float(0.93, 1.37))
+    set_anim_to_frame(m, 3)
+    mario_set_forward_vel(m, m.forwardVel + 6)
+    e.slideBounce = false
+end
+
+function act_slide_kick(m)--[10] REWORK SLIDE KICK
+    local stepResult = perform_air_step(m, 0)
+    local e = gMarioStateExtras[m.playerIndex]
+    local s = gPlayerSyncTable[m.playerIndex]
+    
+    if m.actionTimer == 0 then
+        if m.actionArg == 1 and e.slBoCooldown <= 0 then
+            slide_bounce(m)
+            m.vel.y = 20
+            e.slBoCooldown = 15
+            m.actionState = 0
+        else
+            play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, CHAR_SOUND_HOOHOO)
+        end
+        set_character_animation(m, CHAR_ANIM_SLIDE_KICK)
+    end
+
+    if (m.actionTimer > 30 and m.pos.y - m.floorHeight > 500) then
+        return set_mario_action(m, ACT_FREEFALL, 2)
+    end
+
+
+    if m.controller.buttonPressed & X_BUTTON ~= 0 and m.pos.y - m.floorHeight <= 115 and m.actionTimer >= 5 and e.slBoCooldown <= 0 then
+        e.slideBounce = true
+        e.slBoCooldown = 15
+        m.actionState = 0
+    end
+
+    if s.usingHybird then
+        update_mario_control_speed(m, 36, 1, true, 735, 0, nil, 0, 0)
+    else
+        update_air_without_turn(m);
+    end
+
+    if stepResult == AIR_STEP_NONE then
+        if m.actionState == 0 then
+            m.marioObj.header.gfx.angle.x = atan2s(m.forwardVel, -m.vel.y);
+            if m.marioObj.header.gfx.angle.x > 0x1800 then
+                m.marioObj.header.gfx.angle.x = 0x1800
+            end
+        end
+    end
+
+    if stepResult == AIR_STEP_LANDED then
+        if (m.floor.type == SURFACE_INSTANT_QUICKSAND) or (m.floor.type == SURFACE_INSTANT_MOVING_QUICKSAND) then--Why didn't the original had this? xd
+            set_mario_action(m, ACT_QUICKSAND_DEATH, 0)
+            return
+        elseif m.floor.type == SURFACE_BURNING then
+            hurt_and_set_mario_action(m, ACT_LAVA_BOOST, 0, 12)
+            return
+        end
+
+        if (m.actionState == 0 and m.vel.y < 0) or (s.usingHybird and e.slideBounce and e.slBoCooldown <= 0) then--PERFORMING AN SLIDE KICK BOUNCE
+            m.vel.y = (e.slideBounce and 20 or -m.vel.y / 2)
+            if not e.slideBounce then
+                m.actionState = 1
+            else
+                slide_bounce(m)
+                e.slideBounce = false
+            end
+        else
+            set_mario_action(m, ACT_SLIDE_KICK_SLIDE, 0)
+        end
+        play_mario_landing_sound(m, SOUND_ACTION_TERRAIN_LANDING)
+    elseif stepResult == AIR_STEP_HIT_WALL then
+        if (m.wall == nil and gServerSettings.bouncyLevelBounds ~= BOUNCY_LEVEL_BOUNDS_OFF) then
+            return
+        end
+
+        if m.vel.y > 0 then
+            m.vel.y = 0
+        end
+
+        set_mario_particle_flags(m, PARTICLE_VERTICAL_STAR, 0)
+        set_mario_action(m, ACT_BACKWARD_AIR_KB, 0)
+        return
+    elseif stepResult == AIR_STEP_HIT_LAVA_WALL then
+        lava_boost_on_wall(m)
+        return
+    end
+
+    m.actionTimer = m.actionTimer + 1
 end
 
 local function act_water_spin(m)--GALAXY SWIM / STAR SWIM / SPIN SWIM
@@ -3122,6 +3230,7 @@ local function mario_update(m)
     e.spinCooldown = math.max(0, e.spinCooldown - 1)
     e.SRollTimer = math.max(0, e.SRollTimer - 1)
     e.voiceCooldown = math.max(0, e.voiceCooldown - 1)
+    e.slBoCooldown = math.max(0, e.slBoCooldown - 1)
     e.twirlCon = math.max(0, e.twirlCon - 1)
 
     if m.wall == nil then
@@ -3152,13 +3261,16 @@ local function mario_update(m)
     if m.action == ACT_STOMACH_SLIDE or m.action == ACT_STOMACH_SLIDE_STOP then--Getting up from an stomach slide, happens when fully sliding backwards, an forward slide that didn't start from an stomach slide is an dive slide.
         local yawDiff = ((m.intendedYaw - m.faceAngle.y + 0x8000) & 0xFFFF) - 0x8000
         if (m.input & INPUT_A_PRESSED) ~= 0 and e.ssCooldown == 0 then--If facing backwards while aimming forward on an slide, then you'll turn around.
-            queue_rumble_data_mario(m, 5, 80)
-            if (yawDiff > 0x6080 or yawDiff < -0x6080) then
+            if m.marioObj.header.gfx.animInfo.animFrame < 20 then
+                queue_rumble_data_mario(m, 5, 80)
+            end
+            
+            if m.action ~= ACT_STOMACH_SLIDE_STOP and (yawDiff > 0x6080 or yawDiff < -0x6080) then
                 m.faceAngle.y = m.intendedYaw
                 m.forwardVel = -m.forwardVel
             end
             e.ssCooldown = 60--Don't want you to constantly spam it going upwards.
-            set_mario_action(m, ((yawDiff > 0x6080 or yawDiff < -0x6080) and ACT_FORWARD_ROLLOUT or (m.action == ACT_STOMACH_SLIDE_STOP and m.marioObj.header.gfx.animInfo.animFrame >= 20 and ACT_JUMP or ACT_FORWARD_ROLLOUT) or ACT_BACKWARD_ROLLOUT), 0)
+            set_mario_action(m, (m.action == ACT_STOMACH_SLIDE_STOP and m.marioObj.header.gfx.animInfo.animFrame >= 20 and ACT_JUMP or ACT_FORWARD_ROLLOUT) or ((yawDiff > 0x6080 or yawDiff < -0x6080) and ACT_FORWARD_ROLLOUT or ACT_BACKWARD_ROLLOUT), 0)
         end
     end
 
@@ -3179,6 +3291,23 @@ local function mario_update(m)
             play_character_sound_offset(m, CHAR_SOUND_YAHOO_WAHA_YIPPEE, math.random(3, 4) << 16)
         end
         set_mario_particle_flags(m, (m.actionTimer < 3 and (PARTICLE_BREATH | PARTICLE_DUST) or 0), 0)
+    end
+
+    if m.action ~= ACT_SLIDE_KICK then
+        e.slideBounce = false
+    end
+
+    if m.action == ACT_SLIDE_KICK_SLIDE then
+        local upHill = math.abs((m.floorAngle - m.slideYaw + 0x8000) % 0x10000 - 0x8000) > 0x4000
+        local startSlide = should_begin_sliding(m) ~= 0
+
+        if upHill and startSlide then
+            e.slBoCooldown = 60
+        end
+    end
+
+    if m.action == ACT_SLIDE_KICK_SLIDE and m.controller.buttonPressed & X_BUTTON ~= 0 and e.slBoCooldown <= 0 then
+        set_mario_action(m, ACT_SLIDE_KICK, 1)
     end
 
     e.ssCooldown = math.max(0, e.ssCooldown - 1)
@@ -3513,6 +3642,7 @@ local function inputs_command(msg)
 \#c0abff\(Z)\#ffdd00\ + \#7591ff\(B)\#ffffff\ - Roll | \#c0abff\(Z)\#ffdd00\ + \#7591ff\(B)\#d1e3ff\ in mid-air\#ffffff\ - Air Dive
 \#c0abff\(Z)\#ffdd00\ + \#ff7a7a\(A)\#ffffff\ - Ground Pound Jump
 \#83e6cb\(Joystick)\#ffffff\ - Whirlwind | \#7591ff\(B)\#d1e3ff\ during a dive\#ffffff\ - Body Slam
+\#ffbb80\(X)\#d1e3ff\ during an crouch slide\#ffffff\ - Slide Kick
 
 \#b5edff\Water Moveset:
 \#7591ff\(B)\#ffffff\ - Star Swim | \#7591ff\(B)\#d1e3ff\ on water surface\#ffffff\ - Dolphin Dive
@@ -3601,8 +3731,9 @@ end)
 --REPLACED ACTIONS
 
 hook_mario_action(ACT_REWORK_AIR_HIT_WALL, { every_frame = act_air_hit_wall })
-hook_mario_action(ACT_CROUCH_SLIDE, { every_frame = act_crouch_slide })
 hook_mario_action(ACT_GROUND_POUND, { every_frame = act_ground_pound }, INT_GROUND_POUND)
+hook_mario_action(ACT_CROUCH_SLIDE, { every_frame = act_crouch_slide })
+hook_mario_action(ACT_SLIDE_KICK, { every_frame = act_slide_kick }, INT_SLIDE_KICK)
 hook_mario_action(ACT_DIVE_SLIDE, { every_frame = act_dive_slide})
 hook_mario_action(ACT_WALL_KICK_AIR, { every_frame = act_wall_kick_air })
 hook_mario_action(ACT_HOLD_IDLE, { every_frame = act_hold_idle})
