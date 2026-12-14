@@ -160,6 +160,15 @@ local HOLDACTIONS = {
     [ACT_HOLD_WATER_JUMP] = true
 }
 
+local ROTATIONACTIONS = {
+    [ACT_FIRST_PERSON] = true,
+    [ACT_WALKING] = true,
+    [ACT_BUTT_SLIDE] = true,
+    [ACT_WALL_SLIDE] = true,
+    [ACT_WATER_SPIN] = true,
+    [ACT_EMOTE_SIT] = true
+}
+
 local convert_actions = {
     [ACT_AIR_HIT_WALL] = ACT_REWORK_AIR_HIT_WALL,
     [ACT_WATER_JUMP] = ACT_JUMP,
@@ -3017,18 +3026,6 @@ local function before_set_mario_action(m, action)
         return action
     end
 
-    if m.action == ACT_EMOTE_SIT or HOLDACTIONS[m.action] then
-        m.marioBodyState.allowPartRotation = 0
-        m.marioBodyState.headAngle.x = 0
-        m.marioBodyState.headAngle.y = 0
-        m.marioBodyState.headAngle.z = 0
-        m.marioBodyState.torsoAngle.x = 0
-        m.marioBodyState.torsoAngle.y = 0
-        m.marioBodyState.torsoAngle.z = 0
-        e.syncedHeadAngle.x = 0
-        e.syncedHeadAngle.y = 0
-    end
-
     return convert_actions[action] ~= nil and convert_actions[action] or action
 end
 
@@ -3085,10 +3082,6 @@ local function mario_on_set_action(m)
         e.driWater = false
         e.didSwimDive = false
         e.ADtWD = false
-    elseif m.prevAction == ACT_WATER_SPIN then
-        m.marioBodyState.allowPartRotation = 0
-        m.marioBodyState.torsoAngle.x = 0
-        m.marioBodyState.torsoAngle.y = 0
     elseif m.action ~= ACT_GRABBED then
         e.grabEscape = 0
         e.grabStruggle = false
@@ -3139,12 +3132,24 @@ local function mario_update(m)
         e.lastTerrain = m.terrainSoundAddend
     end
 
+    if not ROTATIONACTIONS[m.action] and not HOLDACTIONS[m.action] then
+        m.marioBodyState.allowPartRotation = 0
+        m.marioBodyState.headAngle.x = 0
+        m.marioBodyState.headAngle.y = 0
+        m.marioBodyState.headAngle.z = 0
+        m.marioBodyState.torsoAngle.x = 0
+        m.marioBodyState.torsoAngle.y = 0
+        m.marioBodyState.torsoAngle.z = 0
+        e.syncedHeadAngle.x = 0
+        e.syncedHeadAngle.y = 0
+    end
+
     --LANDING FROM AN WALL KICK OR STAR SPIN
     if (m.prevAction == ACT_WALL_KICK_AIR or m.prevAction == ACT_STAR_SPIN or m.prevAction == ACT_STAR_SPIN_END) and m.action == ACT_DOUBLE_JUMP_LAND_STOP then
         play_mario_landing_sound_once(m, SOUND_ACTION_TERRAIN_LANDING)
     end
 
-    if m.action == ACT_STOMACH_SLIDE then--Getting up from an stomach slide, happens when fully sliding backwards, an forward slide that didn't start from an stomach slide is an dive slide.
+    if m.action == ACT_STOMACH_SLIDE or m.action == ACT_STOMACH_SLIDE_STOP then--Getting up from an stomach slide, happens when fully sliding backwards, an forward slide that didn't start from an stomach slide is an dive slide.
         local yawDiff = ((m.intendedYaw - m.faceAngle.y + 0x8000) & 0xFFFF) - 0x8000
         if (m.input & INPUT_A_PRESSED) ~= 0 and e.ssCooldown == 0 then--If facing backwards while aimming forward on an slide, then you'll turn around.
             queue_rumble_data_mario(m, 5, 80)
@@ -3153,7 +3158,7 @@ local function mario_update(m)
                 m.forwardVel = -m.forwardVel
             end
             e.ssCooldown = 60--Don't want you to constantly spam it going upwards.
-            set_mario_action(m, ((yawDiff > 0x6080 or yawDiff < -0x6080) and ACT_FORWARD_ROLLOUT or ACT_BACKWARD_ROLLOUT), 0)
+            set_mario_action(m, ((yawDiff > 0x6080 or yawDiff < -0x6080) and ACT_FORWARD_ROLLOUT or (m.action == ACT_STOMACH_SLIDE_STOP and m.marioObj.header.gfx.animInfo.animFrame >= 20 and ACT_JUMP or ACT_FORWARD_ROLLOUT) or ACT_BACKWARD_ROLLOUT), 0)
         end
     end
 
