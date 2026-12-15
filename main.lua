@@ -43,7 +43,7 @@ ACT_HOLD_TRIPLE_JUMP = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR |
 
 ACT_EMOTE_SIT = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_IDLE)
 
---gLevelValues.entryLevel = LEVEL_PSS--LEVEL START DEBUG [0D]
+--gLevelValues.entryLevel = LEVEL_WF--LEVEL START DEBUG [0D]
 
 local MAX_OXYGEN = 0x900
 local starTimer = 14
@@ -460,6 +460,27 @@ local function custom_slope_physics(m, slopeAccel, slopeLoss)
     end
 end
 
+local function detect_slope_cooldown(m, OspecificTypes, ObeginSlide, typeVal, cooldownVal)
+    local upHill = math.abs((m.floorAngle - m.slideYaw + 0x8000) % 0x10000 - 0x8000) > 0x4000
+    local flatSurface = math.abs(m.floorAngle) < 0x1000
+    local slopeTypes = (m.floor.type == SURFACE_CLASS_VERY_SLIPPERY or m.area.terrainType == TERRAIN_SLIDE)
+    local startSlide = should_begin_sliding(m) ~= 0
+
+    if OspecificTypes == nil then
+        OspecificTypes = false
+    end
+
+    if ObeginSlide == nil then
+        ObeginSlide = true
+    end
+
+    if upHill and not flatSurface and ((OspecificTypes and slopeTypes) or (ObeginSlide and startSlide)) then
+        typeVal = cooldownVal
+    end
+
+    return typeVal
+end
+
 local function update_mario_control_speed(m, maxSpeed, removeSpeed, allowTurn, turnSpeed, maxReverseSpeed, allowReverseTurn, slopeAccel, slopeLoss)
     local inWind = check_horizontal_wind(m) ~= 0
     local inAir = (m.action & ACT_GROUP_AIRBORNE) ~= 0
@@ -562,7 +583,7 @@ end
 local function act_wall_slide_gravity(m)
     local e = gMarioStateExtras[m.playerIndex]
     
-    m.vel.y = e.stored_velocity > 0 and m.actionTimer < math.max(1, math.min(8, 8 - (e.stored_velocity / 10))) and e.stored_velocity or (m.vel.y - (m.vel.y <= -30 and 0.5 or 2))
+    m.vel.y = e.stored_velocity > 0 and m.actionTimer < math.max(1, math.min(8, 8 - (e.stored_velocity / 10))) and e.stored_velocity or (m.vel.y - (m.vel.y <= -30 and 0.5 or m.vel.y >= 30 and 6 or 2))
     if m.vel.y < -64 then
         m.vel.y = -64
     end
@@ -570,7 +591,7 @@ end
 
 local function act_wall_slide(m)--[2] WALL SLIDE
     local e = gMarioStateExtras[m.playerIndex]
-    local stepResult = perform_air_step(m, 0)
+    local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)
     local bodyTilt = math.sin(m.actionTimer * 0.127) * 0x500
 
     if m.actionTimer == 0 then
@@ -583,6 +604,7 @@ local function act_wall_slide(m)--[2] WALL SLIDE
         m.marioBodyState.torsoAngle.x = bodyTilt
         m.marioBodyState.headAngle.x = -bodyTilt
     end
+    
     play_sound_with_freq_scale(SOUND_MOVING_TERRAIN_SLIDE + e.lastTerrain, m.marioObj.header.gfx.cameraToObject, math.max(0.93, math.min(math.abs(m.vel.y) / 25, 7.5)))
     set_mario_particle_flags(m, PARTICLE_DUST, 0)
     set_mario_animation(m, (e.fromSTJ and CHAR_ANIM_SLIDE_KICK or CHAR_ANIM_START_WALLKICK)) 
@@ -1223,10 +1245,12 @@ function roll_states(m)
     end
     set_mario_particle_flags(m, (not onGround and m.actionTimer > 8.5 and PARTICLE_DUST or 0), 0)
 
-    if m.forwardVel >= 24 and m.actionTimer <= 2.23 then--Roll transition to an Long Jump trick.
-        e.didRoLoTrick = true
-    else
-        e.didRoLoTrick = false
+    if m.prevAction ~= ACT_GROUND_POUND_LAND or m.prevAction ~= ACT_DRILL_DOWN_LAND then
+        if m.forwardVel >= 24 and m.actionTimer <= 2.23 then--Roll transition to an Long Jump trick.
+            e.didRoLoTrick = true
+        else
+            e.didRoLoTrick = false
+        end
     end
 
     if (m.input & INPUT_A_PRESSED) ~= 0 and onGround then
@@ -1290,7 +1314,7 @@ local function act_roll_air(m)--[8] (1) ODYSSEY ROLL AIR
     if m.actionTimer == 0 or m.actionArg == 1 then
         m.vel.y = 20
         set_mario_animation(m, CHAR_ANIM_DIVE)
-        set_mario_particle_flags(m, PARTICLE_HORIZONTAL_STAR, 0)
+        set_mario_particle_flags(m, PARTICLE_HORIZONTAL_STAR | (m.forwardVel > 76 and PARTICLE_TRIANGLE or 0), 0)
         play_sound_with_freq_scale((metalCap and SOUND_ACTION_METAL_JUMP or SOUND_ACTION_TERRAIN_JUMP + m.terrainSoundAddend), m.marioObj.header.gfx.cameraToObject, random_float(0.73, 1.5))
         play_sound_with_freq_scale(SOUND_ACTION_TWIRL, m.marioObj.header.gfx.cameraToObject, random_float(1, 1.5))
         play_sound_with_freq_scale(SOUND_OBJ2_MRI_SPINNING, m.marioObj.header.gfx.cameraToObject, random_float(1.15, 1.7))
@@ -1470,9 +1494,10 @@ local function slide_bounce(m)
         e.voiceCooldown = 25
     end
 
-    set_mario_particle_flags(m, PARTICLE_MIST_CIRCLE, 0)
+    set_mario_particle_flags(m, PARTICLE_MIST_CIRCLE | PARTICLE_HORIZONTAL_STAR, 0)
     play_sound_with_freq_scale(SOUND_GENERAL_BOING1, m.marioObj.header.gfx.cameraToObject, random_float(0.93, 1.37))
     set_anim_to_frame(m, 3)
+    queue_rumble_data_mario(m, 0.38, 0.5)
     mario_set_forward_vel(m, m.forwardVel + 6)
     e.slideBounce = false
 end
@@ -1486,7 +1511,6 @@ function act_slide_kick(m)--[10] REWORK SLIDE KICK
         if m.actionArg == 1 and e.slBoCooldown <= 0 then
             slide_bounce(m)
             m.vel.y = 20
-            e.slBoCooldown = 15
             m.actionState = 0
         else
             play_mario_sound(m, SOUND_ACTION_TERRAIN_JUMP, CHAR_SOUND_HOOHOO)
@@ -1499,14 +1523,13 @@ function act_slide_kick(m)--[10] REWORK SLIDE KICK
     end
 
 
-    if m.controller.buttonPressed & X_BUTTON ~= 0 and m.pos.y - m.floorHeight <= 115 and m.actionTimer >= 5 and e.slBoCooldown <= 0 then
+    if (m.input & INPUT_B_PRESSED) ~= 0 and m.pos.y - m.floorHeight <= 115 and m.forwardVel >= 20 and m.actionTimer >= 5 and e.slBoCooldown <= 0 then
         e.slideBounce = true
-        e.slBoCooldown = 15
         m.actionState = 0
     end
 
     if s.usingHybird then
-        update_mario_control_speed(m, 36, 1, true, 735, 0, nil, 0, 0)
+        update_mario_control_speed(m, 36, 1, true, 735, 0, false, 0, 0)
     else
         update_air_without_turn(m);
     end
@@ -1521,6 +1544,8 @@ function act_slide_kick(m)--[10] REWORK SLIDE KICK
     end
 
     if stepResult == AIR_STEP_LANDED then
+        e.slBoCooldown = detect_slope_cooldown(m, true, true, e.slBoCooldown, 20)
+
         if (m.floor.type == SURFACE_INSTANT_QUICKSAND) or (m.floor.type == SURFACE_INSTANT_MOVING_QUICKSAND) then--Why didn't the original had this? xd
             set_mario_action(m, ACT_QUICKSAND_DEATH, 0)
             return
@@ -1531,11 +1556,11 @@ function act_slide_kick(m)--[10] REWORK SLIDE KICK
 
         if (m.actionState == 0 and m.vel.y < 0) or (s.usingHybird and e.slideBounce and e.slBoCooldown <= 0) then--PERFORMING AN SLIDE KICK BOUNCE
             m.vel.y = (e.slideBounce and 20 or -m.vel.y / 2)
-            if not e.slideBounce then
-                m.actionState = 1
-            else
+            if e.slideBounce then
                 slide_bounce(m)
                 e.slideBounce = false
+            else
+                m.actionState = 1
             end
         else
             set_mario_action(m, ACT_SLIDE_KICK_SLIDE, 0)
@@ -3298,16 +3323,10 @@ local function mario_update(m)
     end
 
     if m.action == ACT_SLIDE_KICK_SLIDE then
-        local upHill = math.abs((m.floorAngle - m.slideYaw + 0x8000) % 0x10000 - 0x8000) > 0x4000
-        local startSlide = should_begin_sliding(m) ~= 0
-
-        if upHill and startSlide then
-            e.slBoCooldown = 60
+        e.slBoCooldown = detect_slope_cooldown(m, true, true, e.slBoCooldown, 20)
+        if (m.input & INPUT_B_PRESSED) ~= 0 and e.slBoCooldown <= 0 and m.forwardVel >= 20 then
+            set_mario_action(m, ACT_SLIDE_KICK, 1)
         end
-    end
-
-    if m.action == ACT_SLIDE_KICK_SLIDE and m.controller.buttonPressed & X_BUTTON ~= 0 and e.slBoCooldown <= 0 then
-        set_mario_action(m, ACT_SLIDE_KICK, 1)
     end
 
     e.ssCooldown = math.max(0, e.ssCooldown - 1)
@@ -3394,7 +3413,7 @@ local function mario_update(m)
     --TRANSITION FROM AN DRILL / GROUND POUND TO ROLL        
     if (m.action == ACT_GROUND_POUND_LAND or m.action == ACT_DRILL_DOWN_LAND) and (m.input & INPUT_B_PRESSED) ~= 0 and (m.input & INPUT_Z_DOWN) ~= 0 then
         m.squishTimer = 0
-        mario_set_forward_vel(m, 120)
+        mario_set_forward_vel(m, 90)
         play_sound_with_freq_scale(SOUND_OBJ2_MRI_SPINNING, m.marioObj.header.gfx.cameraToObject, 1.8)
         set_mario_action(m, ACT_ROLL, 0)
     end
