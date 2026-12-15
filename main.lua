@@ -1216,10 +1216,6 @@ function roll_states(m)
 
     update_mario_control_speed(m, (onSlope and upHill and startSlide and 30 or (onSlope and 104 or 60)), (onSlope and upHill and startSlide and 3 or 2), true, 1108, -32, true, 1, 0.01)
 
-    if m.actionTimer <= 8 and m.action == ACT_ROLL and onSlope and upHill and startSlide then
-        e.ssCooldown = 14
-    end
-
     if m.forwardVel < 0 then
         animWard = 1
     else
@@ -1366,6 +1362,8 @@ function act_roll(m)--[8] (2) ODYSSEY ROLL
         m.forwardVel = m.forwardVel - 1
     end
     
+    e.ssCooldown = detect_slope_cooldown(m, true, true, e.ssCooldown, 20)
+
     if ((m.input & INPUT_B_PRESSED) ~= 0 and e.ssCooldown == 0) then
         set_mario_action(m, ACT_ROLL_AIR, 1)
     end
@@ -2184,9 +2182,6 @@ function act_dive_slide(m)--SUNSHINE DIVE SLIDE / BODY SLAM
         local storeVel = m.forwardVel
         local diveSpeed = upHill and (m.floor.type == SURFACE_CLASS_VERY_SLIPPERY or m.area.terrainType == TERRAIN_SLIDE) and not flatSurface and 8 or 20
         m.vel.y = diveSpeed
-        if upHill and (m.floor.type == SURFACE_CLASS_VERY_SLIPPERY or m.area.terrainType == TERRAIN_SLIDE) and not flatSurface then
-            e.ssCooldown = 30
-        end
         set_anim_to_frame(m, 8)
         set_mario_action(m, ACT_DIVE, 1)
         mario_set_forward_vel(m, math.min((e.isWaterSliding and e.ssWaterSpeed or m.area.terrainType == TERRAIN_SLIDE and not flaSurDX and not upHill and math.max(storeVel, 80) or 50), storeVel + diveSpeed / (1 + steepness * 2)))
@@ -3256,6 +3251,7 @@ local function mario_update(m)
     e.SRollTimer = math.max(0, e.SRollTimer - 1)
     e.voiceCooldown = math.max(0, e.voiceCooldown - 1)
     e.slBoCooldown = math.max(0, e.slBoCooldown - 1)
+    e.ssCooldown = math.max(0, e.ssCooldown - 1)
     e.twirlCon = math.max(0, e.twirlCon - 1)
 
     if m.wall == nil then
@@ -3294,7 +3290,6 @@ local function mario_update(m)
                 m.faceAngle.y = m.intendedYaw
                 m.forwardVel = -m.forwardVel
             end
-            e.ssCooldown = 60--Don't want you to constantly spam it going upwards.
             set_mario_action(m, (m.action == ACT_STOMACH_SLIDE_STOP and m.marioObj.header.gfx.animInfo.animFrame >= 20 and ACT_JUMP or ACT_FORWARD_ROLLOUT) or ((yawDiff > 0x6080 or yawDiff < -0x6080) and ACT_FORWARD_ROLLOUT or ACT_BACKWARD_ROLLOUT), 0)
         end
     end
@@ -3329,7 +3324,6 @@ local function mario_update(m)
         end
     end
 
-    e.ssCooldown = math.max(0, e.ssCooldown - 1)
 
     e.hObj = (m.heldObj ~= nil and true or false)
 
