@@ -1241,7 +1241,7 @@ function roll_states(m)
     end
     set_mario_particle_flags(m, (not onGround and m.actionTimer > 8.5 and PARTICLE_DUST or 0), 0)
 
-    if m.prevAction ~= ACT_GROUND_POUND_LAND or m.prevAction ~= ACT_DRILL_DOWN_LAND then
+    if m.actionArg ~= 2 then
         if m.forwardVel >= 24 and m.actionTimer <= 2.23 then--Roll transition to an Long Jump trick.
             e.didRoLoTrick = true
         else
@@ -1348,6 +1348,12 @@ function act_roll(m)--[8] (2) ODYSSEY ROLL
     local metalCap = (m.flags & MARIO_METAL_CAP) ~= 0
     local slopeSteep = math.sqrt(m.floor.normal.x * m.floor.normal.x + m.floor.normal.z * m.floor.normal.z)
     local isMove = (m.input & INPUT_NONZERO_ANALOG) ~= 0
+
+    if m.actionTimer == 0 and m.actionArg == 2 then
+        mario_set_forward_vel(m, 90)
+        play_sound_with_freq_scale(SOUND_OBJ2_MRI_SPINNING, m.marioObj.header.gfx.cameraToObject, 1.8)
+        e.didRoLoTrick = false
+    end
 
     roll_states(m)
     queue_rumble_data_mario(m, 5, 80)
@@ -2171,6 +2177,8 @@ function act_dive_slide(m)--SUNSHINE DIVE SLIDE / BODY SLAM
         set_mario_action(m, ACT_BACKWARD_GROUND_KB, 0)
         return
     end
+
+    e.ssCooldown = detect_slope_cooldown(m, true, true, e.ssCooldown, 30)
 
     if (m.input & (INPUT_A_PRESSED)) ~= 0 or not s.usingHybird and (m.input & (INPUT_B_PRESSED)) ~= 0 then
         e.ssWaterSpeed = 0
@@ -3290,6 +3298,7 @@ local function mario_update(m)
                 m.faceAngle.y = m.intendedYaw
                 m.forwardVel = -m.forwardVel
             end
+            e.ssCooldown = detect_slope_cooldown(m, true, true, e.ssCooldown, 60)--Don't want you to constantly spam it going upwards.
             set_mario_action(m, (m.action == ACT_STOMACH_SLIDE_STOP and m.marioObj.header.gfx.animInfo.animFrame >= 20 and ACT_JUMP or ACT_FORWARD_ROLLOUT) or ((yawDiff > 0x6080 or yawDiff < -0x6080) and ACT_FORWARD_ROLLOUT or ACT_BACKWARD_ROLLOUT), 0)
         end
     end
@@ -3323,7 +3332,6 @@ local function mario_update(m)
             set_mario_action(m, ACT_SLIDE_KICK, 1)
         end
     end
-
 
     e.hObj = (m.heldObj ~= nil and true or false)
 
@@ -3404,12 +3412,10 @@ local function mario_update(m)
         e.GPcontinue = false
     end
 
-    --TRANSITION FROM AN DRILL / GROUND POUND TO ROLL        
+    --TRANSITION FROM AN DRILL / GROUND POUND TO ROLL [8]        
     if (m.action == ACT_GROUND_POUND_LAND or m.action == ACT_DRILL_DOWN_LAND) and (m.input & INPUT_B_PRESSED) ~= 0 and (m.input & INPUT_Z_DOWN) ~= 0 then
         m.squishTimer = 0
-        mario_set_forward_vel(m, 90)
-        play_sound_with_freq_scale(SOUND_OBJ2_MRI_SPINNING, m.marioObj.header.gfx.cameraToObject, 1.8)
-        set_mario_action(m, ACT_ROLL, 0)
+        set_mario_action(m, ACT_ROLL, 2)
     end
 
     if WATERACTIONS[m.action] then
