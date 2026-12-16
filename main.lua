@@ -17,15 +17,15 @@ ACT_STAR_SPIN = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FL
 ACT_STAR_SPIN_END = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 ACT_AIR_DASH = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
 ACT_FLYING_AIR_DASH = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_FLYING)
-ACT_WHIRLWIND_GROUND = allocate_mario_action(ACT_GROUP_MOVING)
+ACT_WHIRLWIND_GROUND = allocate_mario_action(ACT_GROUP_MOVING | ACT_FLAG_PAUSE_EXIT)
 ACT_WHIRLWIND_AIR = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
-ACT_ROLL = allocate_mario_action(ACT_GROUP_MOVING)
+ACT_ROLL = allocate_mario_action(ACT_GROUP_MOVING | ACT_FLAG_PAUSE_EXIT)
 ACT_ROLL_AIR = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR)
 ACT_DRILL_DOWN = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
-ACT_DRILL_DOWN_LAND = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_ATTACKING)
+ACT_DRILL_DOWN_LAND = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_ATTACKING | ACT_FLAG_PAUSE_EXIT)
 
 ACT_SPECIAL_GROUND_POUND = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ATTACKING)
-ACT_SPECIAL_GROUND_POUND_LAND = allocate_mario_action(ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
+ACT_SPECIAL_GROUND_POUND_LAND = allocate_mario_action(ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING | ACT_FLAG_PAUSE_EXIT)
 
 ACT_DOLPHIN_DIVE = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION | ACT_FLAG_ATTACKING)
 ACT_WATER_SPIN = allocate_mario_action(ACT_GROUP_SUBMERGED | ACT_FLAG_SWIMMING)
@@ -34,10 +34,11 @@ ACT_WATER_GROUND_POUND = allocate_mario_action(ACT_GROUP_SUBMERGED | ACT_FLAG_SW
 ACT_WATER_GROUND_POUND_LAND = allocate_mario_action(ACT_GROUP_SUBMERGED | ACT_FLAG_SWIMMING | ACT_FLAG_ATTACKING)
 ACT_WATER_POUND_JUMP = allocate_mario_action(ACT_GROUP_SUBMERGED | ACT_FLAG_SWIMMING)
 
+ACT_LEDGE_JUMP = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 ACT_GRABBED_JUMP = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
-ACT_UP_THROW = allocate_mario_action(ACT_GROUP_STATIONARY)
+ACT_UP_THROW = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_PAUSE_EXIT)
 ACT_AIR_UP_THROW = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
-ACT_HOLD_CROUCH = allocate_mario_action(ACT_GROUP_STATIONARY)
+ACT_HOLD_CROUCH = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_PAUSE_EXIT)
 ACT_HOLD_DOUBLE_JUMP = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 ACT_HOLD_TRIPLE_JUMP = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR | ACT_FLAG_ALLOW_VERTICAL_WIND_ACTION)
 
@@ -138,7 +139,8 @@ local ALLOWPOUND = {
     [ACT_STAR_SPIN_END] = true,
     [ACT_AIR_DASH] = true,
     [ACT_FLYING_AIR_DASH] = true,
-    [ACT_SLIDE_KICK] = true
+    [ACT_SLIDE_KICK] = true,
+    [ACT_LEDGE_JUMP] = true
 }
 
 local HOLDACTIONS = {
@@ -545,6 +547,45 @@ local function update_mario_control_speed(m, maxSpeed, removeSpeed, allowTurn, t
     end
 end
 
+local function custom_ledge_check(m, height, action, actionArg, forceTurn, settoFloor)
+    if height == nil then
+        height = 200
+    end
+    if action == nil then
+        action = ACT_LEDGE_GRAB
+    end
+    if actionArg == nil then
+        actionArg = 0
+    end
+    if forceTurn == nil then
+        forceTurn = false
+    end
+    if settoFloor == nil then
+        settoFloor = true
+    end
+
+    if m.wall then
+        local wallTipX = m.pos.x - m.wall.normal.x * 60
+        local wallTipZ = m.pos.z - m.wall.normal.z * 60
+        local floorHeight = find_floor(wallTipX, m.pos.y + m.marioObj.hitboxHeight, wallTipZ)
+
+        if floorHeight ~= nil and floorHeight - m.pos.y >= height then
+            if forceTurn then
+                m.faceAngle.y = limit_angle(atan2s(m.wall.normal.z, m.wall.normal.x) + 0x8000)
+            end
+
+            if settoFloor then
+                m.pos.x = wallTipX
+                m.pos.y = floorHeight
+                m.pos.z = wallTipZ
+                m.floorHeight = floorHeight
+            end
+            set_mario_action(m, action, actionArg)
+            return true
+        end
+    end
+end
+
 local function act_fake_freefall(m)--[0] FAKE FREEFALL
     common_air_action_step(m, ACT_FREEFALL, CHAR_ANIM_GENERAL_FALL, AIR_STEP_CHECK_LEDGE_GRAB | AIR_STEP_CHECK_HANG)
 end
@@ -591,8 +632,10 @@ end
 
 local function act_wall_slide(m)--[2] WALL SLIDE
     local e = gMarioStateExtras[m.playerIndex]
-    local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)
+    local stepResult = perform_air_step(m, 0)
     local bodyTilt = math.sin(m.actionTimer * 0.127) * 0x500
+
+    custom_ledge_check(m, 200, nil, nil, true, true)
 
     if m.actionTimer == 0 then
         e.stored_wall_speed = (e.fromSTJ and 70 or m.forwardVel)
@@ -607,7 +650,7 @@ local function act_wall_slide(m)--[2] WALL SLIDE
     
     play_sound_with_freq_scale(SOUND_MOVING_TERRAIN_SLIDE + e.lastTerrain, m.marioObj.header.gfx.cameraToObject, math.max(0.93, math.min(math.abs(m.vel.y) / 25, 7.5)))
     set_mario_particle_flags(m, PARTICLE_DUST, 0)
-    set_mario_animation(m, (e.fromSTJ and CHAR_ANIM_SLIDE_KICK or CHAR_ANIM_START_WALLKICK)) 
+    set_mario_animation(m, (e.fromSTJ and CHAR_ANIM_SLIDE_KICK or CHAR_ANIM_START_WALLKICK))
 
     if (not m.wall or e.fromSTJ) and m.actionTimer > (e.fromSTJ and 10 or 2) then
         if e.fromSTJ then
@@ -877,6 +920,8 @@ local function act_air_dash(m)--[6] AIR DASH
     local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)
     local yawDiff = (m.intendedYaw - m.faceAngle.y)
     local wingCap = (m.flags & MARIO_WING_CAP) ~= 0
+    local metalCap = (m.flags & MARIO_METAL_CAP) ~= 0
+    local onLedge = custom_ledge_check(m, 50, ACT_LEDGE_JUMP, 0, false, false)
 
     if m.actionTimer == 0 then
         m.faceAngle.y = m.intendedYaw
@@ -907,13 +952,13 @@ local function act_air_dash(m)--[6] AIR DASH
         return
     end
 
-    if stepResult == AIR_STEP_GRABBED_LEDGE then--Would like to make an instant ledge grab that acts like an triple jump so it feels more natural.
-        set_mario_action(m, ACT_LEDGE_GRAB, 0)
-    end
-
     if stepResult == AIR_STEP_HIT_WALL then
+        if onLedge then
+            return onLedge
+        end
+
         stop_sounds_from_source(m.marioObj.header.gfx.cameraToObject)
-        play_sound(((m.flags & MARIO_METAL_CAP) ~= 0 and SOUND_ACTION_METAL_BONK or SOUND_ACTION_BONK), m.marioObj.header.gfx.cameraToObject)
+        play_sound((metalCap and SOUND_ACTION_METAL_BONK or SOUND_ACTION_BONK), m.marioObj.header.gfx.cameraToObject)
         return set_mario_action(m, ACT_AIR_HIT_WALL, 0)
     end
 
@@ -1585,6 +1630,38 @@ function act_slide_kick(m)--[10] REWORK SLIDE KICK
     elseif stepResult == AIR_STEP_HIT_LAVA_WALL then
         lava_boost_on_wall(m)
         return
+    end
+
+    m.actionTimer = m.actionTimer + 1
+end
+
+local function act_ledge_jump(m)--[L1] LEDGE JUMP
+    local stepResult = perform_air_step(m, 0)
+
+    if m.actionTimer == 0 then
+        m.vel.y = 70
+        set_mario_animation(m, CHAR_ANIM_TRIPLE_JUMP)
+        play_sound_with_freq_scale(SOUND_ACTION_UNSTUCK_FROM_GROUND, m.marioObj.header.gfx.cameraToObject, 1.4)
+        play_character_sound(m, CHAR_SOUND_HERE_WE_GO)
+    end
+
+    if m.actionTimer <= 1 then
+        m.forwardVel = 0
+    end
+
+    if m.actionTimer > 3 then
+        play_flip_sounds(m, 2, 8, 20);
+    end
+
+    update_mario_control_speed(m, 36, 1, true, 2107, 0, true, 0, 0)
+    set_mario_particle_flags(m, (m.actionTimer == 0 and PARTICLE_MIST_CIRCLE or 0) | (m.actionTimer < 3 and PARTICLE_SPARKLES or 0), 0)
+
+    if (m.input & INPUT_B_PRESSED) ~= 0 then
+        return set_mario_action(m, ACT_DIVE, 0)
+    end
+
+    if stepResult == AIR_STEP_LANDED then
+        return set_mario_action(m, ACT_TRIPLE_JUMP_LAND, 0)
     end
 
     m.actionTimer = m.actionTimer + 1
@@ -3765,17 +3842,18 @@ hook_mario_action(ACT_GRABBED, { every_frame = act_grabbed })
 --NEW GROUND / AIR ACTIONS
 
 hook_mario_action(ACT_FAKE_FREEFALL, { every_frame = act_fake_freefall })
+hook_mario_action(ACT_WALL_SLIDE, { every_frame = act_wall_slide, gravity = act_wall_slide_gravity })
 hook_mario_action(ACT_STAR_SPIN, { every_frame = act_star_spin }, INT_KICK)
 hook_mario_action(ACT_STAR_SPIN_END, { every_frame = act_star_spin_end })
-hook_mario_action(ACT_WALL_SLIDE, { every_frame = act_wall_slide, gravity = act_wall_slide_gravity })
-hook_mario_action(ACT_ROLL, { every_frame = act_roll})
-hook_mario_action(ACT_ROLL_AIR, { every_frame = act_roll_air})
 hook_mario_action(ACT_AIR_DASH, { every_frame = act_air_dash}, INT_SLIDE_KICK)
 hook_mario_action(ACT_FLYING_AIR_DASH, { every_frame = act_flying_air_dash})
 hook_mario_action(ACT_WHIRLWIND_GROUND, { every_frame = act_whirlwind_ground })
 hook_mario_action(ACT_WHIRLWIND_AIR, { every_frame = act_whirlwind_air, gravity = act_whirlwind_gravity})
+hook_mario_action(ACT_ROLL, { every_frame = act_roll})
+hook_mario_action(ACT_ROLL_AIR, { every_frame = act_roll_air})
 hook_mario_action(ACT_DRILL_DOWN, { every_frame = act_drill_down}, INT_GROUND_POUND)
 hook_mario_action(ACT_DRILL_DOWN_LAND, { every_frame = act_drill_down_land}, INT_GROUND_POUND)
+hook_mario_action(ACT_LEDGE_JUMP, { every_frame = act_ledge_jump})
 hook_mario_action(ACT_GRABBED_JUMP, { every_frame = act_grabbed_jump })
 hook_mario_action(ACT_SPECIAL_GROUND_POUND, { every_frame = act_special_ground_pound}, INT_GROUND_POUND)
 hook_mario_action(ACT_SPECIAL_GROUND_POUND_LAND, { every_frame = act_special_ground_pound_land}, INT_GROUND_POUND)
