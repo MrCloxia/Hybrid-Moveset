@@ -613,7 +613,7 @@ local function check_fallHeight(m, stuckAct, stuckArg, action, actionArg)
     return set_mario_action(m, action, actionArg)
 end
 
-local function update_mario_water_physics(m, shouldBonk, bonkReqSped, invertSpeed, turnYSped, turnXSped, maxTurnY, maxTurnX, doSurfAction, surfAction, surfArg, surfReqSped)
+local function update_mario_water_physics(m, shouldBonk, bonkReqSped, invertSpeed, turnYSped, turnXSped, maxTurnY, maxTurnX, doSurfAction, surfAction, surfArg, surfReqAng)
     if shouldBonk == nil then
         shouldBonk = true
     end
@@ -644,18 +644,17 @@ local function update_mario_water_physics(m, shouldBonk, bonkReqSped, invertSpee
     if surfArg == nil then
         surfArg = 0
     end
-    if surfReqSped == nil then
-        surfReqSped = 40
+    if surfReqAng == nil then
+        surfReqAng = 7000
     end
 
-    if doSurfAction and m.forwardVel >= surfReqSped then
-        if (m.pos.y + 1.5) >= m.waterLevel - 80 then--Perform action above the water surface during the current water action.
+    if doSurfAction and m.faceAngle.x >= surfReqAng then
+        if (m.pos.y + 1.5) >= m.waterLevel - 80 then --Perform action above the water surface during the current water action.
             set_mario_action(m, surfAction, surfArg)
             return true
         end
     end
 
-    local waterStep = perform_water_step(m)
     local targetPitch = -maxTurnY * m.controller.stickY
     local pitchVel;
 
@@ -675,18 +674,6 @@ local function update_mario_water_physics(m, shouldBonk, bonkReqSped, invertSpee
         if (m.faceAngle.x < targetPitch) then
             m.faceAngle.x = targetPitch;
         end
-    end
-
-    local pitchAmount = math.abs(m.faceAngle.x)
-    local pitchStart = 0x1000
-    local pitchFull = 0x4000
-
-    if pitchAmount > pitchStart then
-        local strength = math.min((pitchAmount - pitchStart) / (pitchFull - pitchStart), 1)
-
-        local slowdown = 0.5 * strength
-        m.vel.x = m.vel.x - slowdown
-        m.vel.z = m.vel.z - slowdown
     end
     
     local targetYawVel = -(maxTurnX * m.controller.stickX);
@@ -719,6 +706,12 @@ local function update_mario_water_physics(m, shouldBonk, bonkReqSped, invertSpee
     local wcd = collision_get_temp_wall_collision_data()
     resolve_and_return_wall_collisions_data(m.pos, 0, 120.0, wcd)
 
+    m.vel.x = m.forwardVel * sins(m.faceAngle.y) * coss(m.faceAngle.x)
+    m.vel.y = m.forwardVel * sins(m.faceAngle.x)
+    m.vel.z = m.forwardVel * coss(m.faceAngle.y) * coss(m.faceAngle.x)
+
+    local waterStep = perform_water_step(m)
+
     if wcd.numWalls > 0 and (waterStep == WATER_STEP_HIT_WALL or m.wall ~= nil) and shouldBonk then
         for i = 0, (wcd.numWalls - 1) do
             local wall = wcd.walls[i + 1]
@@ -729,10 +722,6 @@ local function update_mario_water_physics(m, shouldBonk, bonkReqSped, invertSpee
                 m.vel.y = (-m.vel.y * 0.5)--bonk invert speed
             end
         end
-    else
-        m.vel.x = m.forwardVel * sins(m.faceAngle.y) * coss(m.faceAngle.x)
-        m.vel.y = m.forwardVel * sins(m.faceAngle.x)
-        m.vel.z = m.forwardVel * coss(m.faceAngle.y) * coss(m.faceAngle.x)
     end
 
     if waterStep == WATER_STEP_HIT_FLOOR then
@@ -1862,7 +1851,7 @@ end
 local function act_star_swim(m)--[11] GALAXY SWIM / STAR SWIM / SPIN SWIM 
     local e = gMarioStateExtras[m.playerIndex]
     local s = gPlayerSyncTable[m.playerIndex]
-    local waterPhysics = update_mario_water_physics(m, true, 30, math.max(-m.forwardVel, -20), 320, 15, 235, 15, true, nil, nil, 0)
+    local waterPhysics = update_mario_water_physics(m, true, 30, math.max(-m.forwardVel, -20), 320, 15, 0x90, 15, true, nil, nil, nil)
     local aHeld = (m.controller.buttonDown & A_BUTTON) ~= 0
 
     if m.actionTimer == 0 then
@@ -1987,7 +1976,7 @@ function act_flutter_kick(m)--[13] REWORK FLUTTER KICK / WATER DIVE
     local animE = is_anim_past_end(m) ~= 0
 
     if m.actionTimer > 1 then
-        waterPhysics = update_mario_water_physics(m, true, 50, math.max(-m.forwardVel, -37), 400, 30, 300, 15, true, nil, nil, 50)
+        waterPhysics = update_mario_water_physics(m, true, 50, math.max(-m.forwardVel, -37), 400, 30, 0x100, 15, true, nil, nil, nil)
 
         if waterPhysics then
             return
