@@ -120,6 +120,7 @@ local GROUNDACTIONS = {
     [ACT_IDLE] = true,
     [ACT_WALKING] = true,
     [ACT_PANTING] = true,
+    [ACT_COUGHING] = true,
     [ACT_JUMP_LAND] = true,
     [ACT_DOUBLE_JUMP_LAND] = true,
     [ACT_TRIPLE_JUMP_LAND] = true,
@@ -229,7 +230,6 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.touchGround = 0
     e.SRollTimer = 0
     e.SRollJump = 0
-    e.fromWater = false
     e.poundTimer = 0
     
     e.starTimer = 0
@@ -1878,11 +1878,15 @@ local function act_star_swim(m)--[11] GALAXY SWIM / STAR SWIM / SPIN SWIM
         set_mario_animation(m, CHAR_ANIM_BREAKDANCE)
         set_anim_to_frame(m, 0)
         smlua_anim_util_set_animation(m.marioObj, "star_swim")
+        if (m.pos.y >= m.waterLevel - 130) then
+            play_sound_with_freq_scale(SOUND_OBJ_DIVING_INTO_WATER, m.marioObj.header.gfx.cameraToObject, random_float(0.945, 1.875)) 
+        end
     end
 
     m.marioBodyState.handState = MARIO_HAND_OPEN
     play_sound_with_freq_scale(SOUND_ENV_WATER, m.marioObj.header.gfx.cameraToObject, 1.35)
-    set_mario_particle_flags(m, ((m.pos.y >= m.waterLevel - 120) and PARTICLE_WAVE_TRAIL or 0) | (m.actionTimer <= 13 and PARTICLE_SPARKLES or 0) | (m.actionTimer <= 10 and PARTICLE_PLUNGE_BUBBLE or 0) | (m.actionTimer <= 15 and PARTICLE_DUST or 0), 0)
+    set_mario_particle_flags(m, (m.actionTimer <= 13 and PARTICLE_SPARKLES or 0) | (m.actionTimer <= 15 and m.actionTimer % 2 == 0 and PARTICLE_PLUNGE_BUBBLE or 0) | (m.actionTimer <= 15 and m.forwardVel >= 55 and PARTICLE_DUST or 0), 0)
+    set_swimming_at_surface_particles(m, PARTICLE_WAVE_TRAIL | (m.actionTimer == 0 and PARTICLE_WATER_SPLASH or 0))
     if waterPhysics then
         return
     end
@@ -2004,7 +2008,8 @@ function act_flutter_kick(m)--[13] REWORK FLUTTER KICK / WATER DIVE
     end
 
     m.marioBodyState.handState = MARIO_HAND_OPEN
-    set_mario_particle_flags(m, ((m.pos.y >= m.waterLevel - 120) and PARTICLE_WAVE_TRAIL or 0) | (m.actionTimer == 0 and (m.actionArg == 1 or m.actionArg == 2) and (m.actionArg == 1 and PARTICLE_MIST_CIRCLE or PARTICLE_WATER_SPLASH) or 0) | (m.actionTimer <= 7 and m.forwardVel >= 43 and PARTICLE_DUST or 0) | (m.actionTimer % (soundSpeed + 1) == 0 and m.forwardVel >= 35 and PARTICLE_PLUNGE_BUBBLE or 0), 0)
+    set_mario_particle_flags(m, (m.actionTimer == 0 and (m.actionArg == 1 or m.actionArg == 2) and (m.actionArg == 1 and PARTICLE_MIST_CIRCLE or PARTICLE_WATER_SPLASH) or 0) | (m.actionTimer <= 7 and m.forwardVel >= 43 and PARTICLE_DUST or 0) | (m.actionTimer % (soundSpeed + 1) == 0 and m.forwardVel >= 35 and PARTICLE_PLUNGE_BUBBLE or 0), 0)
+    set_swimming_at_surface_particles(m, PARTICLE_WAVE_TRAIL)
 
     if m.actionTimer >= 1 and m.actionArg ~= 3 or animE and m.marioObj.header.gfx.animInfo.animID == CHAR_ANIM_SWIM_PART2 or m.actionState == 1 then
         if m.actionArg == 1 and m.actionTimer < 4 then
@@ -2040,7 +2045,7 @@ function act_flutter_kick(m)--[13] REWORK FLUTTER KICK / WATER DIVE
     m.actionTimer = m.actionTimer + 1
 end
 
-local function act_water_ground_pound(m)--[14] WATER GROUND POUND
+local function act_water_ground_pound(m)--[14] (1) WATER GROUND POUND
     local waterResult = perform_water_step(m)
     local e = gMarioStateExtras[m.playerIndex]
     local s = gPlayerSyncTable[m.playerIndex]
@@ -2168,94 +2173,131 @@ local function act_water_ground_pound(m)--[14] WATER GROUND POUND
         play_sound_with_freq_scale(SOUND_ENV_WATER, m.marioObj.header.gfx.cameraToObject, soundSpeed)
     end
 
-    set_mario_particle_flags(m, ((m.pos.y >= m.waterLevel - 120) and (PARTICLE_IDLE_WATER_WAVE | PARTICLE_SHALLOW_WATER_WAVE) or 0) | (m.actionTimer == 0 and m.actionArg == 1 and PARTICLE_WATER_SPLASH or 0) | (m.vel.y <= -5 and m.actionTimer % 4 == 0 and PARTICLE_PLUNGE_BUBBLE or 0) | ((m.actionState == 2 and e.animTimer < 10 or m.vel.y >= 57) and PARTICLE_DUST or 0), 0)
-    m.actionTimer = m.actionTimer + 1
-end
-    
-local function act_water_pound_jump(m)--WATER POUND JUMP
-    local movement = perform_water_step(m)
-
-    if (m.input & INPUT_Z_PRESSED) ~= 0 then
-        set_mario_action(m, ACT_WATER_GROUND_POUND, 0)
-        return
-    end
-
-    if m.actionTimer == 0 then
-        set_mario_animation(m, CHAR_ANIM_FORWARD_SPINNING)
-    end
-
-    if (m.pos.y + 1.5 >= m.waterLevel - 80) then--on water surface
-        m.vel.y = 64
-        play_sound_with_freq_scale(SOUND_OBJ_DIVING_INTO_WATER, m.marioObj.header.gfx.cameraToObject, 1.38)
-        set_mario_particle_flags(m, PARTICLE_WATER_SPLASH, 0)
-        set_mario_action(m, ACT_SPECIAL_TRIPLE_JUMP, 0)
-        return
-    elseif m.actionTimer >= 30 or movement == WATER_STEP_HIT_CEILING then
-        if movement == WATER_STEP_HIT_CEILING and m.vel.y > 30 then
-            m.faceAngle.x = 0
-            m.vel.y = 0
-            m.actionTimer = 30
-            play_sound(SOUND_ACTION_BONK, m.marioObj.header.gfx.cameraToObject)
-        end
-        set_mario_animation(m, CHAR_ANIM_BREAKDANCE) -- Needs to be different cause for an example, doing Star Spin then an Whirlwind, it'll not actually change the animation to the custom one due to it before being the same animation. 
-        smlua_anim_util_set_animation(m.marioObj, "water_jump_end")
-        
-        if m.marioObj.header.gfx.animInfo.animFrame == 20 then
-            set_mario_action(m, ACT_WATER_IDLE, 0)
-        end
-        return
-    else
-        local poSpe = math.min(m.actionTimer / 25, 1)
-        m.vel.y = 100 * math.sin(math.pi * (0.5 + poSpe * 0.5) or poSpe)
-        set_mario_particle_flags(m, (m.actionTimer <= 20 and PARTICLE_DUST or 0) | (m.actionTimer <= 13 and PARTICLE_PLUNGE_BUBBLE or 0), 0)
-
-        if (m.input & INPUT_NONZERO_ANALOG) ~= 0 then
-            mario_set_forward_vel(m, 15)
-        else
-            m.forwardVel = math.max(m.forwardVel - 1, 0)
-        end
-
-        m.faceAngle.x = 0x4000
-    end
-
-    play_sound_with_freq_scale(SOUND_ENV_WATER, m.marioObj.header.gfx.cameraToObject, 2.5)
-
+    set_mario_particle_flags(m, (m.actionTimer == 0 and m.actionArg == 1 and PARTICLE_WATER_SPLASH or 0) | (m.vel.y <= -5 and m.actionTimer % 4 == 0 and PARTICLE_PLUNGE_BUBBLE or 0) | ((m.actionState == 2 and e.animTimer < 10 or m.vel.y >= 57) and PARTICLE_DUST or 0), 0)
+    set_swimming_at_surface_particles(m, PARTICLE_IDLE_WATER_WAVE | (m.actionTimer % 2 == 0 and PARTICLE_SHALLOW_WATER_WAVE or 0))
     m.actionTimer = m.actionTimer + 1
 end
 
-local function act_water_ground_pound_land(m)--WATER GROUND POUND LAND
+local function act_water_ground_pound_land(m)--[14] (2) WATER GROUND POUND LAND
     local e = gMarioStateExtras[m.playerIndex]
     local s = gPlayerSyncTable[m.playerIndex]
-    local waterResult = perform_water_step(m)
+    local zHeld = (m.input & INPUT_Z_DOWN) ~= 0
+    local waterStep = perform_water_step(m)
+    local spInput = s.swapWaterSet and (m.controller.buttonPressed & X_BUTTON) ~= 0 or not s.swapWaterSet and (m.input & INPUT_B_PRESSED) ~= 0
+    local puInput = s.swapWaterSet and (m.input & INPUT_B_PRESSED) ~= 0 or not s.swapWaterSet and (m.controller.buttonPressed & X_BUTTON) ~= 0
 
-    if m.actionTimer == 0 and waterResult == WATER_STEP_HIT_FLOOR then
+    if m.actionTimer == 0 then
         play_sound(SOUND_ACTION_TERRAIN_HEAVY_LANDING, m.marioObj.header.gfx.cameraToObject)
-        set_mario_particle_flags(m, PARTICLE_HORIZONTAL_STAR | PARTICLE_MIST_CIRCLE, 0)
-        set_anim_to_frame(m, 0)
+        set_mario_animation(m, CHAR_ANIM_GROUND_POUND_LANDING)
         smlua_anim_util_set_animation(m.marioObj, e.driWater and "drill_down_to_pound" or "water_pound_land")
+        set_mario_particle_flags(m, PARTICLE_HORIZONTAL_STAR | PARTICLE_MIST_CIRCLE, 0)
+        set_camera_shake_from_hit(SHAKE_GROUND_POUND)
         e.driWater = false
-        e.spinSpeed = 1
     end
 
-    if m.actionTimer <= 10 and (m.input & INPUT_A_PRESSED) ~= 0 then--WATER POUND JUMP
-        m.faceAngle.y = m.intendedYaw
-        play_sound(SOUND_GENERAL_BOING2, m.marioObj.header.gfx.cameraToObject)
-        set_mario_action(m, ACT_WATER_POUND_JUMP, 0)
-        return
+    if waterStep ~= WATER_STEP_HIT_FLOOR and zHeld then
+        return set_mario_action(m, ACT_WATER_GROUND_POUND, 1)
+    end
+
+    if (m.input & INPUT_A_PRESSED) ~= 0 then
+        return set_mario_action(m, (m.actionTimer < 8 and ACT_WATER_POUND_JUMP or ACT_BREASTSTROKE), 0)--WATER POUND JUMP
     end
 
     if m.actionTimer >= 10 then
-        e.spinSpeed = e.spinSpeed * 0.78
         m.marioBodyState.handState = MARIO_HAND_OPEN
 
-        if (not s.swapWaterSet and (m.input & INPUT_B_PRESSED) ~= 0 or m.controller.buttonPressed & X_BUTTON ~= 0) then
-            set_mario_action(m, ACT_STAR_SWIM, 0)
-            return
+        if spInput then
+            return set_mario_action(m, ACT_STAR_SWIM, 0)
         end
+
+        if puInput then
+            return set_mario_action(m, ACT_WATER_PUNCH, 0)
+        end
+
         if m.actionTimer >= 19 then
-            set_mario_action(m, ACT_WATER_IDLE, 0)
-            return
+            return set_mario_action(m, ACT_WATER_IDLE, 0)
         end
+    end
+
+    m.actionTimer = m.actionTimer + 1
+end
+    
+local function act_water_pound_jump(m)--[15] WATER POUND JUMP
+    local waterStep = perform_water_step(m)
+    local waterSurface = (m.pos.y + 1.5 >= m.waterLevel - 80) 
+    local soundSpeed = math.max(2, math.floor(300 / math.max(math.abs(m.vel.y), 1)))
+    local s = gPlayerSyncTable[m.playerIndex]
+    local spInput = s.swapWaterSet and (m.controller.buttonPressed & X_BUTTON) ~= 0 or not s.swapWaterSet and (m.input & INPUT_B_PRESSED) ~= 0
+    local puInput = s.swapWaterSet and (m.input & INPUT_B_PRESSED) ~= 0 or not s.swapWaterSet and (m.controller.buttonPressed & X_BUTTON) ~= 0
+    local animE = is_anim_at_end(m) ~= 0
+
+    if m.actionTimer == 0 then
+        m.faceAngle.y = m.intendedYaw
+        m.vel.y = 100
+        play_sound(SOUND_GENERAL_BOING2, m.marioObj.header.gfx.cameraToObject)
+        set_mario_animation(m, CHAR_ANIM_FORWARD_SPINNING)
+    elseif m.actionTimer == 8 then
+        stop_sounds_from_source(m.marioObj.header.gfx.cameraToObject)
+    end
+    
+    if m.actionState == 0 then
+        m.vel.y = math.max(0, m.vel.y - 2.38)
+        m.faceAngle.x = 0x2500
+
+        if m.actionTimer % 8 == 0 and m.marioObj.header.gfx.animInfo.animID ~= CHAR_ANIM_TRIPLE_JUMP_FLY then
+            play_sound_with_freq_scale(SOUND_GENERAL_SWISH_WATER, m.marioObj.header.gfx.cameraToObject, random_float(0.988, 1.45))
+        end
+        play_sound_with_freq_scale(SOUND_ENV_WATER, m.marioObj.header.gfx.cameraToObject, soundSpeed)
+
+        if m.vel.y < 30 or waterStep == WATER_STEP_HIT_CEILING then
+            set_mario_animation(m, CHAR_ANIM_TRIPLE_JUMP_FLY)
+            smlua_anim_util_set_animation(m.marioObj, "water_jump_end")
+        end
+    elseif m.actionState == 1 then
+        m.vel.y = math.min(m.vel.y + 1, 0)
+        m.faceAngle.x = 0
+    end
+
+    if waterStep == WATER_STEP_HIT_CEILING then
+        m.vel.y = math.max(-m.vel.y, -20)
+        play_sound(SOUND_ACTION_BONK, m.marioObj.header.gfx.cameraToObject)
+        m.actionState = 1
+    end
+
+    if waterSurface then--Reaches the water surface.
+        m.vel.y = 64--Will be putting this into Special Triple Jump action later.
+        play_sound_with_freq_scale(SOUND_OBJ_DIVING_INTO_WATER, m.marioObj.header.gfx.cameraToObject, 1.38)
+        return set_mario_action(m, ACT_SPECIAL_TRIPLE_JUMP, 1)
+    end
+        
+    if m.marioObj.header.gfx.animInfo.animID == CHAR_ANIM_TRIPLE_JUMP_FLY then
+        m.marioBodyState.handState = MARIO_HAND_OPEN
+
+        if spInput then
+            return set_mario_action(m, ACT_STAR_SWIM, 0)
+        end
+
+        if puInput then
+            return set_mario_action(m, ACT_WATER_PUNCH, 0)
+        end
+
+        if m.vel.y >= 0 then
+            if (m.controller.buttonDown & A_BUTTON) ~= 0 then
+                return set_mario_action(m, ACT_FLUTTER_KICK, 3)
+            end
+
+            if animE then
+                return set_mario_action(m, ACT_WATER_IDLE, 0)
+            end
+        end
+    end
+
+    update_mario_control_speed(m, 32, 0.78, true, 1275, -8, false, 0, 0)
+    set_swimming_at_surface_particles(m, (m.forwardVel == 0 and PARTICLE_IDLE_WATER_WAVE or PARTICLE_WAVE_TRAIL))
+    set_mario_particle_flags(m, (waterStep == WATER_STEP_HIT_CEILING and PARTICLE_HORIZONTAL_STAR or 0) | (m.actionTimer % 8 == 0 and m.marioObj.header.gfx.animInfo.animID ~= CHAR_ANIM_TRIPLE_JUMP_FLY and PARTICLE_MIST_CIRCLE or 0) | (m.vel.y >= 20 and PARTICLE_DUST or 0) | (m.vel.y >= 10 and m.actionTimer % 2 == 0 and PARTICLE_PLUNGE_BUBBLE or 0) , 0)
+
+    if (m.input & INPUT_Z_PRESSED) ~= 0 then
+        return set_mario_action(m, ACT_WATER_GROUND_POUND, 0)
     end
 
     m.actionTimer = m.actionTimer + 1
@@ -2356,7 +2398,6 @@ function act_special_triple_jump(m)--REWORK SPECIAL TRIPLE JUMP
 
     if m.actionTimer == 0 and not fromPound then
         set_character_animation(m, CHAR_ANIM_FORWARD_SPINNING)
-        e.fromWater = (m.prevAction == ACT_WATER_POUND_JUMP and true or false)
         if not e.fromSTJ then
             e.touchGround = 0
             if e.twirlSFX ~= 1 then
@@ -2376,10 +2417,10 @@ function act_special_triple_jump(m)--REWORK SPECIAL TRIPLE JUMP
     end
 
     if (m.input & INPUT_Z_PRESSED) ~= 0 then
-        return set_mario_action(m, ((e.fromWater or e.SRollTimer == 0) and ACT_GROUND_POUND or ACT_SPECIAL_GROUND_POUND), 0);
+        return set_mario_action(m, ((m.actionArg == 1 or e.SRollTimer == 0) and ACT_GROUND_POUND or ACT_SPECIAL_GROUND_POUND), 0);
     end
     
-    if (m.input & INPUT_A_DOWN) ~= 0 and not e.fromWater and m.marioObj.header.gfx.animInfo.animID ~= CHAR_ANIM_TRIPLE_JUMP then
+    if (m.input & INPUT_A_DOWN) ~= 0 and m.actionArg ~= 1 and m.marioObj.header.gfx.animInfo.animID ~= CHAR_ANIM_TRIPLE_JUMP then
         e.SRollTimer = 30
         if e.SRollJump < 30 then
             e.SRollJump = e.SRollJump + 1
@@ -2425,7 +2466,7 @@ function act_special_triple_jump(m)--REWORK SPECIAL TRIPLE JUMP
     e.poundTimer = e.poundTimer + 1
     
     if stepResult == AIR_STEP_HIT_WALL then--SPECIAL WALL JUMP
-        if e.touchGround < 1 and not e.fromWater then
+        if e.touchGround < 1 and m.actionArg ~= 1 then
             e.fromSTJ = true
             return set_mario_action(m, ACT_AIR_HIT_WALL, 0)
         else
@@ -2450,7 +2491,7 @@ function act_special_triple_jump(m)--REWORK SPECIAL TRIPLE JUMP
         local speedYaw = (m.intendedYaw - m.faceAngle.y)
         mario_set_forward_vel(m, math.max(math.min(m.forwardVel + (math.abs(speedYaw) > 0x4000 and -0.7 or 0.1), 140), -20))
     end
-    set_mario_particle_flags(m, (not e.fromWater and PARTICLE_SPARKLES or 0) | (m.vel.y > 0 and PARTICLE_DUST or 0), 0)
+    set_mario_particle_flags(m, (m.actionArg == 1 and m.actionTimer == 0 and PARTICLE_WATER_SPLASH or 0) | (m.actionArg ~= 1 and PARTICLE_SPARKLES or 0) | (m.vel.y > 0 and PARTICLE_DUST or 0), 0)
 
     m.actionTimer = m.actionTimer + 1
 end
@@ -3731,7 +3772,7 @@ local function hud_render()
         -- djui_hud_render_rect(0,0,1920,1080)
     end
 
-    --djui_hud_print_text(tostring(e.WGPTimer), 200, 300 , 2.5, 2.5)--[0D]
+    --djui_hud_print_text(tostring(m.vel.y), 200, 300 , 2.5, 2.5)--[0D]
 end
 
 local function bhv_recovery_heart_loop(o)
