@@ -388,7 +388,7 @@ function no_fall_damage(m)
     m.peakHeight = m.pos.y
 end
 
-local function custom_slope_physics(m, slopeAccel, slopeLoss)
+local function custom_slope_physics(m, slopeAccel, slopeLoss)--[1F] CUSTOM SLOPE PHYSICS
     if m.floor == nil then
         return
     end
@@ -461,7 +461,7 @@ local function custom_slope_physics(m, slopeAccel, slopeLoss)
     end
 end
 
-local function detect_slope_cooldown(m, OspecificTypes, ObeginSlide, typeVal, cooldownVal)
+local function detect_slope_cooldown(m, OspecificTypes, ObeginSlide, typeVal, cooldownVal)--[2F] DETECT SLOPE COOLDOWN
     local upHill = math.abs((m.floorAngle - m.slideYaw + 0x8000) % 0x10000 - 0x8000) > 0x4000
     local flatSurface = math.abs(m.floorAngle) < 0x1000
     local slopeTypes = (m.floor.type == SURFACE_CLASS_VERY_SLIPPERY or m.area.terrainType == TERRAIN_SLIDE)
@@ -482,9 +482,8 @@ local function detect_slope_cooldown(m, OspecificTypes, ObeginSlide, typeVal, co
     return typeVal
 end
 
-local function update_mario_control_speed(m, maxSpeed, removeSpeed, allowTurn, turnSpeed, maxReverseSpeed, allowReverseTurn, slopeAccel, slopeLoss)
+local function update_mario_control_speed(m, maxSpeed, removeSpeed, allowTurn, turnSpeed, maxReverseSpeed, allowReverseTurn, slopeAccel, slopeLoss)--[3F] UPDATE MARIO CONTROL SPEED
     local inWind = check_horizontal_wind(m) ~= 0
-    local inAir = (m.action & ACT_GROUP_AIRBORNE) ~= 0
 
     --DEFAULT VALUES
     if maxSpeed == nil then
@@ -530,7 +529,11 @@ local function update_mario_control_speed(m, maxSpeed, removeSpeed, allowTurn, t
             end
         end
 
-        if m.forwardVel > (inWind and (inAir and -7 or 18) or maxSpeed) then
+        if inWind then
+            return check_horizontal_wind(m)
+        end
+
+        if m.forwardVel > maxSpeed then
             m.forwardVel = m.forwardVel - removeSpeed
         end
     end
@@ -546,7 +549,7 @@ local function update_mario_control_speed(m, maxSpeed, removeSpeed, allowTurn, t
     end
 end
 
-local function custom_ledge_check(m, height, action, actionArg, forceTurn, settoFloor)
+local function custom_ledge_check(m, height, action, actionArg, forceTurn, settoFloor)--[4F] CUSTOM LEDGE CHECK
     if height == nil then
         height = 200
     end
@@ -585,7 +588,7 @@ local function custom_ledge_check(m, height, action, actionArg, forceTurn, setto
     end
 end
 
-local function check_fallHeight(m, stuckAct, stuckArg, action, actionArg)
+local function check_fallHeight(m, stuckAct, stuckArg, action, actionArg)--[5F] CHECK FALL HEIGHT
     local s = gPlayerSyncTable[m.playerIndex]
 
     if stuckAct == nil then
@@ -616,7 +619,7 @@ local function check_fallHeight(m, stuckAct, stuckArg, action, actionArg)
     return set_mario_action(m, action, actionArg)
 end
 
-local function update_mario_water_physics(m, shouldBonk, bonkReqSped, invertSpeed, turnYSped, turnXSped, maxTurnY, maxTurnX, doSurfAction, surfAction, surfArg, surfReqAng, visualRotate, visualRoY, visualRoZ)
+local function update_mario_water_physics(m, shouldBonk, bonkReqSped, invertSpeed, turnYSped, turnXSped, maxTurnY, maxTurnX, doSurfAction, surfAction, surfArg, surfReqAng, visualRotate, visualRoY, visualRoZ)--[6F] UPDATE MARIO WATER PHYSICS
     if shouldBonk == nil then
         shouldBonk = true
     end
@@ -2191,7 +2194,9 @@ local function act_water_ground_pound_land(m)--[14] (2) WATER GROUND POUND LAND
         set_mario_animation(m, CHAR_ANIM_GROUND_POUND_LANDING)
         smlua_anim_util_set_animation(m.marioObj, e.driWater and "drill_down_to_pound" or "water_pound_land")
         set_mario_particle_flags(m, PARTICLE_HORIZONTAL_STAR | PARTICLE_MIST_CIRCLE, 0)
-        set_camera_shake_from_hit(SHAKE_GROUND_POUND)
+        if (m.playerIndex == 0) then 
+            set_camera_shake_from_hit(SHAKE_GROUND_POUND)
+        end
         e.driWater = false
     end
 
