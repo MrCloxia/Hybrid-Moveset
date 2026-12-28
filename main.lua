@@ -43,10 +43,12 @@ ACT_HOLD_TRIPLE_JUMP = allocate_mario_action(ACT_GROUP_AIRBORNE | ACT_FLAG_AIR |
 
 ACT_EMOTE_SIT = allocate_mario_action(ACT_GROUP_STATIONARY | ACT_FLAG_IDLE)
 
---gLevelValues.entryLevel = LEVEL_JRB--LEVEL START DEBUG [0D]
+--gLevelValues.entryLevel = LEVEL_SL--LEVEL START DEBUG [0D]
 
-local MAX_OXYGEN = 0x900
 local starTimer = 14
+local MAX_OXYGEN = 0x900
+local FREEZE_LIMIT = 400
+local PALETTE_PARTS = {PANTS, SHIRT, GLOVES, SHOES, HAIR, SKIN, CAP, EMBLEM}
 
 local SPINACTIONS = {
     [ACT_JUMP] = true,
@@ -136,6 +138,7 @@ local ALLOWPOUND = {
     [ACT_LONG_JUMP] = true,
     [ACT_TOP_OF_POLE_JUMP] = true,
     [ACT_GRABBED_JUMP] = true,
+    [ACT_SHOT_FROM_CANNON] = true,
     [ACT_STAR_SPIN] = true,
     [ACT_STAR_SPIN_END] = true,
     [ACT_AIR_DASH] = true,
@@ -172,6 +175,17 @@ local ROTATIONACTIONS = {
     [ACT_STAR_SWIM] = true,
     [ACT_WATER_GROUND_POUND] = true,
     [ACT_EMOTE_SIT] = true
+}
+
+local GOALACTIONS = {
+    [ACT_INTRO_CUTSCENE] = true,
+    [ACT_STAR_DANCE_WATER] = true,
+    [ACT_STAR_DANCE_EXIT] = true,
+    [ACT_STAR_DANCE_NO_EXIT] = true,
+    [ACT_JUMBO_STAR_CUTSCENE] = true,
+    [ACT_END_PEACH_CUTSCENE] = true,
+    [ACT_CREDITS_CUTSCENE] = true,
+    [ACT_END_WAVING_CUTSCENE] = true
 }
 
 local convert_actions = {
@@ -277,12 +291,18 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.ssWaterSpeed = 0
     e.isWaterSliding = false
 
+    e.lastHealth = 0x800
     e.oxygenAmount = MAX_OXYGEN
     e.lastOxygen = MAX_OXYGEN
     e.oxygenCooldown = 0
     e.oxygenHeal = 0
     e.oxygenGiven = 0x20
     e.wasinToxic = false
+    e.oxyDrainHealth = false
+    e.freezeTimer = 0
+    e.freezeCooldown = 0
+    e.freezeDrain = false
+    e.freezeTint = 0
 
     e.lastLives = m.numLives
 
@@ -787,6 +807,34 @@ local function update_mario_water_physics(m, shouldBonk, bonkReqSped, invertSpee
                 set_mario_particle_flags(m, PARTICLE_VERTICAL_STAR, 0)
             end
         end
+    end
+end
+
+local function same_palette_color(a, b)
+    return a and b and a.r == b.r and a.g == b.g and a.b == b.b
+end
+
+local function update_freeze_palette(m, amount)--[7F] FREEZING PALETTE
+    local e = gMarioStateExtras[m.playerIndex]
+    local nP = gNetworkPlayers[m.playerIndex]
+
+    amount = math.max(0, math.min(amount, 1))
+
+    e.palBase = e.palBase or {}
+    e.palLast = e.palLast or {}
+
+    for _, clothPart in ipairs(PALETTE_PARTS) do
+        local current = network_player_get_override_palette_color(nP, clothPart)
+        local last = e.palLast[clothPart]
+
+        if not e.palBase[clothPart] or not same_palette_color(current, last) then
+            e.palBase[clothPart] = {r = current.r, g = current.g, b = current.b}
+        end
+
+        local OG = e.palBase[clothPart]
+        local color = {r = math.floor(OG.r + (255 - OG.r) * amount), g = math.floor(OG.g + (255 - OG.g) * amount), b = math.floor(OG.b + (255 - OG.b) * amount)}
+        network_player_set_override_palette_color(nP, clothPart, color)
+        e.palLast[clothPart] = {r = color.r, g = color.g, b = color.b}
     end
 end
 
@@ -1673,6 +1721,7 @@ end
 
 local function act_drill_down_land(m)--[9] (2) DRILLING DOWN LAND
     local zHeld = (m.controller.buttonDown & Z_TRIG) ~= 0
+    local metalCap = (m.flags & MARIO_METAL_CAP) ~= 0
 
     if (m.input & INPUT_OFF_FLOOR) ~= 0 then
         return set_mario_action(m, zHeld and ACT_DRILL_DOWN or ACT_FREEFALL, 0);
@@ -1690,7 +1739,7 @@ local function act_drill_down_land(m)--[9] (2) DRILLING DOWN LAND
         set_mario_action(m, ACT_QUICKSAND_DEATH, 0)
         return
     elseif m.floor.type == SURFACE_BURNING then
-        hurt_and_set_mario_action(m, ACT_LAVA_BOOST, 0, 12)
+        hurt_and_set_mario_action(m, ACT_LAVA_BOOST, 0, (metalCap and 0 or 12))
         return
     end
 
@@ -3553,7 +3602,7 @@ local function mario_update(m)
     end
 
     --CONTINUING AN GROUND POUND
-    if m.action ~= ACT_TRIPLE_JUMP and m.prevAction == ACT_GROUND_POUND_LAND and (m.action & ACT_FLAG_AIR) ~= 0 and (m.input & INPUT_Z_DOWN) ~= 0 then
+    if m.action ~= ACT_TRIPLE_JUMP and m.action ~= ACT_LAVA_BOOST and m.prevAction == ACT_GROUND_POUND_LAND and (m.action & ACT_FLAG_AIR) ~= 0 and (m.input & INPUT_Z_DOWN) ~= 0 then
         e.GPcontinue = true
         set_mario_action(m, ACT_GROUND_POUND, 0)
     end
@@ -3588,55 +3637,96 @@ local function mario_update(m)
         end
     end
 
-    --AIR METER FUNCTION
+    --[1S] AIR METER FUNCTION
     if (m.health >= 0x100) and s.allowOxygen then
+        local inToxic = (m.input & INPUT_IN_POISON_GAS) ~= 0
+        local isSwimming = (m.action & ACT_FLAG_SWIMMING) ~= 0
         local terrainIsSnow = (m.area.terrainType & TERRAIN_MASK) == TERRAIN_SNOW
+        local toxicFactor = (e.wasinToxic or terrainIsSnow) and 2 or 0
         local isMetal = (m.flags & MARIO_METAL_CAP) ~= 0
-        local isToxic = (m.input & INPUT_IN_POISON_GAS) ~= 0
-        local gotStar = (m.action == ACT_STAR_DANCE_WATER or m.action == ACT_STAR_DANCE_EXIT or m.action == ACT_STAR_DANCE_NO_EXIT)
-        local toxicFactor = e.wasinToxic and 2 or 0
+        local gotStar = GOALACTIONS[m.action]
+        local freezeSpeed = math.max(2, 10 - math.floor(e.freezeTimer / 20))
 
-        if isToxic then
-            e.oxygenCooldown = ((isMetal or gotStar) and 0 or 80)
-            e.wasinToxic = true
-        elseif (m.action & ACT_FLAG_SWIMMING) ~= 0 then
-            e.wasinToxic = false
-        end
-    
-        if ((m.pos.y >= (m.waterLevel - 140))) and not isToxic or isMetal then
+        if (inToxic or isSwimming) then
+            if m.healCounter == 0 and m.hurtCounter == 0 and not e.oxyDrainHealth then
+                m.health = e.lastHealth + (not e.oxyDrainHealth and m.health >= 0x800 and 10 or m.pos.y >= (m.waterLevel - 140) and -10 or 0)--Weird issue where doing any water action makes you lose or gain health when you're not supposed to.
+            else
+                e.lastHealth = m.health
+            end
+
+            e.oxygenCooldown = ((isMetal or gotStar or isSwimming) and 0 or 80)
+            e.wasinToxic = (inToxic and true or false)
+
+            if not gotStar and not isMetal then
+                e.oxygenAmount = e.oxygenAmount - (2 + toxicFactor)
+            end
+
+            if isSwimming and terrainIsSnow and not isMetal and not gotStar then--FREEZING TO DEATH
+                if e.freezeTimer >= 1000 then
+                    e.freezeTimer = 999
+                else
+                    e.freezeTimer = e.freezeTimer + 1
+                end
+                e.freezeCooldown = 100
+                if e.freezeTimer % freezeSpeed == 0 then
+                    m.marioObj.header.gfx.pos.x = m.marioObj.header.gfx.pos.x + math.min(0.01 + e.freezeTimer / 300, 4)
+                    m.marioObj.header.gfx.pos.z = m.marioObj.header.gfx.pos.z + math.min(0.01 + e.freezeTimer / 300, 4)
+                    if m.playerIndex == 0 then
+                        play_sound_with_freq_scale(SOUND_ACTION_TERRAIN_STEP_TIPTOE + 393216, gGlobalSoundSource, math.min(1 + e.freezeTimer / 300, random_float(2.33, 2.57)))
+                    end
+                end
+
+                if e.freezeTimer >= FREEZE_LIMIT then
+                    e.freezeDrain = true
+                    e.oxyDrainHealth = true
+                end
+            end
+        else
             if e.oxygenCooldown == 0 then
-                e.oxygenAmount = math.min(e.oxygenAmount + 0x15, MAX_OXYGEN)
+                e.oxyDrainHealth = false
             end
+            e.freezeDrain = false
+            e.lastHealth = m.health
+        end
 
-            if m.pos.y <= m.waterLevel and not terrainIsSnow and not isMetal and (m.action & ACT_FLAG_SWIMMING) ~= 0 then
-                m.health = m.health - 0x1A
+        if e.freezeCooldown == 0 then
+            e.freezeTimer = math.max(0, e.freezeTimer - 3)
+        end
+
+        if m.pos.y >= (m.waterLevel - 140) and not inToxic and e.oxygenCooldown == 0 or isMetal then--If above on water surface or not in toxic gas, then you'll gain your oxygen back.
+            e.oxygenAmount = math.min(e.oxygenAmount + 0x15, MAX_OXYGEN)
+            if e.freezeTimer < FREEZE_LIMIT then
+                e.oxyDrainHealth = false
             end
-        elseif not gotStar then
-            m.health = m.health + (isToxic and 4 or 1)
-            e.oxygenAmount = e.oxygenAmount - (terrainIsSnow and 5 + toxicFactor or 2 + toxicFactor)
         end
 
         if m.playerIndex == 0 then
             if e.oxygenAmount <= 0x300 then
-                play_sound_with_freq_scale(SOUND_MOVING_ALMOST_DROWNING, gGlobalSoundSource, (e.oxygenAmount <= 0x100 and 1.75 or 1)) 
+                play_sound_with_freq_scale(e.oxygenAmount <= 0x100 and SOUND_ARG_LOAD(SOUND_BANK_MOVING, 0x18, 0xFF, SOUND_NO_PRIORITY_LOSS) or SOUND_MOVING_ALMOST_DROWNING, gGlobalSoundSource, (e.oxygenAmount <= 0x100 and 0.55 or 1))
             end
         end
 
-        if e.oxygenAmount > MAX_OXYGEN then
-            e.oxygenAmount = MAX_OXYGEN
-        elseif e.oxygenAmount <= 0x099 and not isMetal and not gotStar then--About to drown or die from toxic gas.
-            m.health = m.health - (isToxic and 0x13 or 0x09)
-            e.oxygenAmount = 0x099
+        if (e.oxygenAmount <= 0x099 and e.oxygenHeal == 0 or e.freezeDrain) and not isMetal and not gotStar and m.healCounter == 0 then--About to drown or die from toxic gas.
+            m.health = m.health - (inToxic and 0x13 or 0x09)
+            if e.oxygenAmount <= 0x099 then
+                e.oxygenAmount = 0x099
+            end
+            e.oxyDrainHealth = true
         end
+
+        e.freezeTint = e.freezeTint + (math.min(e.freezeTimer / FREEZE_LIMIT, 0.64) - e.freezeTint) * 0.02
+    else
+        e.lastHealth = m.health
     end
+
+    update_freeze_palette(m, e.freezeTint)
 
     if m.action == ACT_STANDING_DEATH and e.oxygenCooldown ~= 0 then
         return set_mario_action(m, ACT_SUFFOCATION, 0)
     end
 
-    if e.oxygenCooldown > 0 then
-        e.oxygenCooldown = e.oxygenCooldown - 1  
-    end
+    e.oxygenCooldown = math.max(0, e.oxygenCooldown - 1)
+    e.freezeCooldown = math.max(0, e.freezeCooldown - 1)
 
     if e.oxygenHeal > 0 then
         e.oxygenAmount = math.min(e.oxygenAmount + e.oxygenGiven, MAX_OXYGEN)
@@ -3665,16 +3755,16 @@ local function mario_update(m)
 
     --DEBUG FUNCTION [0D]
     if (m.controller.buttonPressed & Y_BUTTON) ~= 0 then
-        --m.flags = m.flags | MARIO_WING_CAP
+        --m.flags = m.flags | MARIO_METAL_CAP
         --m.health = 0x0800
-        --e.oxygenAmount = 0x100
+        --e.oxygenAmount = 0x200
         --m.vel.y = 100
         --spawn_sync_object(id_bhvBobomb, E_MODEL_BOBOMB_BUDDY, m.pos.x, m.pos.y, m.pos.z - 100, nil)
         --spawn_sync_object(id_bhvBreakableBoxSmall, E_MODEL_BREAKABLE_BOX_SMALL, m.pos.x, m.pos.y, m.pos.z - 100, nil)
         --spawn_sync_object(id_bhvBreakableBox, E_MODEL_BREAKABLE_BOX, m.pos.x, m.pos.y, m.pos.z - 500, nil)
         --spawn_sync_object(id_bhvChuckya, E_MODEL_CHUCKYA, m.pos.x, m.pos.y, m.pos.z - 500, nil)
         --spawn_sync_object(id_bhvBlueCoinSliding, E_MODEL_BLUE_COIN, m.pos.x, m.pos.y + 30, m.pos.z - 300, nil)
-        --set_water_level(0, m.pos.y + 12, true)
+        --set_water_level(0, 3000, true)
     end
 
     if m.pos then
@@ -3777,7 +3867,7 @@ local function hud_render()
         -- djui_hud_render_rect(0,0,1920,1080)
     end
 
-    --djui_hud_print_text(tostring(m.vel.y), 200, 300 , 2.5, 2.5)--[0D]
+    --djui_hud_print_text(tostring(e.freezeTimer), 200, 300 , 2.5, 2.5)--[0D]
 end
 
 local function bhv_recovery_heart_loop(o)
