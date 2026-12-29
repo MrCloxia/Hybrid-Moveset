@@ -50,6 +50,14 @@ local MAX_OXYGEN = 0x900
 local FREEZE_LIMIT = 400
 local PALETTE_PARTS = {PANTS, SHIRT, GLOVES, SHOES, HAIR, SKIN, CAP, EMBLEM}
 
+local stream = {
+    freeze = audio_stream_load("freeze.ogg")
+}
+
+audio_stream_play(stream.freeze, true, 0)
+stream.freeze.looping = true
+stream.freeze.channel = 2
+
 local SPINACTIONS = {
     [ACT_JUMP] = true,
     [ACT_DOUBLE_JUMP] = true,
@@ -303,6 +311,11 @@ for i = 0, (MAX_PLAYERS - 1) do
     e.freezeCooldown = 0
     e.freezeDrain = false
     e.freezeTint = 0
+    e.flashTint = 0
+
+    e.prevShadeR = 100
+    e.prevShadeG = 100
+    e.prevShadeB = 100
 
     e.lastLives = m.numLives
 
@@ -814,7 +827,7 @@ local function same_palette_color(a, b)
     return a and b and a.r == b.r and a.g == b.g and a.b == b.b
 end
 
-local function update_freeze_palette(m, amount)--[7F] FREEZING PALETTE
+local function update_white_palette(m, amount, shade)--[7F] WHITE PALETTE
     local e = gMarioStateExtras[m.playerIndex]
     local nP = gNetworkPlayers[m.playerIndex]
 
@@ -822,6 +835,19 @@ local function update_freeze_palette(m, amount)--[7F] FREEZING PALETTE
 
     e.palBase = e.palBase or {}
     e.palLast = e.palLast or {}
+
+    if shade == 0 and m.marioBodyState.shadeR == 255 and m.marioBodyState.shadeG == 255 and m.marioBodyState.shadeB == 255 then
+        m.marioBodyState.shadeR = e.prevShadeR
+        m.marioBodyState.shadeG = e.prevShadeG
+        m.marioBodyState.shadeB = e.prevShadeB
+    elseif shade ~= 0 and (m.marioBodyState.shadeR ~= 255 or m.marioBodyState.shadeG ~= 255 or m.marioBodyState.shadeB ~= 255) then
+            e.prevShadeR = m.marioBodyState.shadeR
+            e.prevShadeG = m.marioBodyState.shadeG
+            e.prevShadeB = m.marioBodyState.shadeB
+            m.marioBodyState.shadeR = 255
+            m.marioBodyState.shadeG = 255
+            m.marioBodyState.shadeB = 255
+    end
 
     for _, clothPart in ipairs(PALETTE_PARTS) do
         local current = network_player_get_override_palette_color(nP, clothPart)
@@ -1146,6 +1172,7 @@ local function act_star_spin_end(m)--[5] (2) GALAXY SPIN END / STAR SPIN END / S
 end
 
 local function act_air_dash(m)--[6] AIR DASH
+    local e = gMarioStateExtras[m.playerIndex]
     local stepResult = perform_air_step(m, AIR_STEP_CHECK_LEDGE_GRAB)
     local yawDiff = (m.intendedYaw - m.faceAngle.y)
     local wingCap = (m.flags & MARIO_WING_CAP) ~= 0
@@ -1153,6 +1180,7 @@ local function act_air_dash(m)--[6] AIR DASH
     local onLedge = custom_ledge_check(m, 50, ACT_LEDGE_JUMP, 0, false, false)
 
     if m.actionTimer == 0 then
+        e.flashTint = 2
         m.faceAngle.y = m.intendedYaw
         m.flags = m.flags & ~MARIO_MARIO_SOUND_PLAYED
         play_character_sound(m, CHAR_SOUND_YAHOO)
@@ -1582,6 +1610,7 @@ local function act_roll_air(m)--[8] (1) ODYSSEY ROLL AIR
     roll_states(m)
     
     if m.actionTimer == 0 or m.actionArg == 1 then
+        e.flashTint = 2
         m.vel.y = 20
         set_mario_animation(m, CHAR_ANIM_DIVE)
         set_mario_particle_flags(m, PARTICLE_HORIZONTAL_STAR | (m.forwardVel > 76 and PARTICLE_TRIANGLE or 0), 0)
@@ -3690,6 +3719,10 @@ local function mario_update(m)
             e.lastHealth = m.health
         end
 
+        if m.playerIndex == 0 then
+            audio_stream_set_volume(stream.freeze, e.freezeTimer / 2000)
+        end
+        
         if e.freezeCooldown == 0 then
             e.freezeTimer = math.max(0, e.freezeTimer - 3)
         end
@@ -3724,7 +3757,7 @@ local function mario_update(m)
         end
     end
 
-    update_freeze_palette(m, e.freezeTint)
+    update_white_palette(m, math.max(e.freezeTint, e.flashTint), e.flashTint)
 
     if m.action == ACT_STANDING_DEATH and e.oxygenCooldown ~= 0 then
         return set_mario_action(m, ACT_SUFFOCATION, 0)
@@ -3732,6 +3765,7 @@ local function mario_update(m)
 
     e.oxygenCooldown = math.max(0, e.oxygenCooldown - 1)
     e.freezeCooldown = math.max(0, e.freezeCooldown - 1)
+    e.flashTint = math.max(0, e.flashTint - 1)
 
     if e.oxygenHeal > 0 then
         e.oxygenAmount = math.min(e.oxygenAmount + e.oxygenGiven, MAX_OXYGEN)
