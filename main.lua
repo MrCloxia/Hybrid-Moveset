@@ -3661,7 +3661,7 @@ local function mario_update(m)
                 e.oxygenAmount = e.oxygenAmount - (2 + toxicFactor)
             end
 
-            if isSwimming and terrainIsSnow and not isMetal and not gotStar then--FREEZING TO DEATH
+            if isSwimming and terrainIsSnow and not isMetal and not gotStar then--STARTING TO FREEZE
                 if e.freezeTimer >= 1000 then
                     e.freezeTimer = 999
                 else
@@ -3673,6 +3673,7 @@ local function mario_update(m)
                     m.marioObj.header.gfx.pos.z = m.marioObj.header.gfx.pos.z + math.min(0.01 + e.freezeTimer / 300, 4)
                     if m.playerIndex == 0 then
                         play_sound_with_freq_scale(SOUND_ACTION_TERRAIN_STEP_TIPTOE + 393216, gGlobalSoundSource, math.min(1 + e.freezeTimer / 300, random_float(2.33, 2.57)))
+                        queue_rumble_data_mario(m, 0.2, 0.05)
                     end
                 end
 
@@ -3717,6 +3718,10 @@ local function mario_update(m)
         e.freezeTint = e.freezeTint + (math.min(e.freezeTimer / FREEZE_LIMIT, 0.64) - e.freezeTint) * 0.02
     else
         e.lastHealth = m.health
+        if not s.allowOxygen then
+            e.freezeTimer = 0
+            e.freezeTint = 0
+        end
     end
 
     update_freeze_palette(m, e.freezeTint)
